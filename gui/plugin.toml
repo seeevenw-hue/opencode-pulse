@@ -1,0 +1,7 @@
+id = "opencode-pulse"
+name = "OpenCode Pulse"
+version = "0.1.0"
+contract = "1.23"
+entry = "panel.js"
+description = "Local usage monitoring and capability diagnostics for OpenCode."
+capabilities = ["server-rpc"]

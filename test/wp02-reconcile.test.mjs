@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { openUsageDb } from "../src/monitor/sync.mjs";
+import { reconcileDerived } from "../src/monitor/reconcile.mjs";
+
+test("reconcile check is read-only and repair is explicit", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-wp02-reconcile-"));
+  const sourceFile = path.join(dir, "source.db");
+  const source = new DatabaseSync(sourceFile);
+  source.exec("CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT, type TEXT, data TEXT, time_created INTEGER)");
+  source.prepare("INSERT INTO session_message VALUES('u1','s1','user','{}',1)").run();
+  source.prepare("INSERT INTO session_message VALUES('a1','s1','assistant',?,1)").run(JSON.stringify({ cost: 1, tokens: { input: 2, output: 3 } }));
+  for (let i = 0; i < 523; i++) source.prepare("INSERT INTO session_message VALUES(?, 's1','assistant',?,1)").run(`gap-${i}`, JSON.stringify({ cost: i === 12 ? 9 : 1, tokens: { input: 1, output: 1 } }));
+  source.close();
+  const derivedFile = path.join(dir, "derived.db");
+  const derived = openUsageDb(derivedFile);
+  derived.prepare("INSERT INTO steps(id,session_id,kind,ts,cost,input,output) VALUES('a1','s1','assistant',1,1,2,3)").run();
+  derived.prepare("INSERT INTO steps(id,session_id,kind,ts,cost,input,output) VALUES('gap-12','s1','assistant',1,1,1,1)").run();
+  derived.close();
+  const check = reconcileDerived({ derivedDb: derivedFile, sourceDb: sourceFile });
+  assert.equal(check.consistent, false);
+  assert.equal(check.differences.prompts.expected, 1);
+  assert.equal(check.differences.steps.expected - check.differences.steps.actual, 522);
+  assert.equal(check.differences.cost.expected, 532);
+  const repaired = reconcileDerived({ derivedDb: derivedFile, sourceDb: sourceFile, repair: true });
+  assert.equal(repaired.repaired, true);
+  const final = reconcileDerived({ derivedDb: derivedFile, sourceDb: sourceFile });
+  assert.equal(final.consistent, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

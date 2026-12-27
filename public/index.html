@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OpenCode Pulse · 使用监测</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="ambient"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo"><span></span><span></span><span></span></div>
+      <div>
+        <h1>OpenCode Pulse</h1>
+        <p>本地使用监测 · 成本 / 缓存 / 质量 / 扩展</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="range" role="tablist" aria-label="时间范围">
+        <button data-range="24h" role="tab">24h</button>
+        <button data-range="7d" role="tab" class="active">7d</button>
+        <button data-range="30d" role="tab">30d</button>
+        <button data-range="90d" role="tab">90d</button>
+      </div>
+      <div class="live" id="liveState" title="实时同步状态">
+        <span class="dot"></span>
+        <span id="syncText">连接中</span>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="主视图">
+    <button data-group="overview" class="active">总览</button>
+    <button data-group="sessions">会话</button>
+    <button data-group="cost">成本与缓存</button>
+    <button data-group="reliability">可靠性</button>
+    <button data-group="projects">项目</button>
+    <button data-group="settings">设置与口径</button>
+    <span class="tab-spacer"></span>
+    <span class="updated" id="updatedAt">—</span>
+  </nav>
+  <nav class="subtabs" id="subtabs" aria-label="当前入口的二级页面"></nav>
+  <div class="scope-note"><span id="rangeNote" role="status"></span> <button id="strategyWindow" class="ghost" hidden>切到当前窗口</button></div>
+
+  <main>
+    <div id="errorBanner" class="banner hidden"></div>
+
+    <section class="view active" id="view-overview">
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="grid grid-12">
+        <article class="card span-8">
+          <header class="card-head">
+            <div><h2>成本趋势</h2><p>主会话与子代理的模型步成本，叠加显示总量</p></div>
+            <div class="legend" id="costLegend">
+              <span><i class="sw main"></i>主会话</span>
+              <span><i class="sw sub"></i>子代理</span>
+            </div>
+          </header>
+          <div class="chart-wrap tall"><canvas id="costChart"></canvas></div>
+        </article>
+
+        <article class="card span-4">
+          <header class="card-head"><div><h2>成本构成</h2><p>按渠道 / 模型排序</p></div></header>
+          <div id="modelMix" class="mix-list"></div>
+        </article>
+
+        <article class="card span-6">
+          <header class="card-head">
+            <div><h2>缓存命中</h2><p>cache.read / (cache.read + fresh input)</p></div>
+            <span class="target">目标 ≥ 80%</span>
+          </header>
+          <div class="chart-wrap"><canvas id="cacheChart"></canvas></div>
+        </article>
+
+        <article class="card span-6">
+          <header class="card-head">
+            <div><h2>上下文输入结构</h2><p>缓存复用 vs 全额输入，折线为输出</p></div>
+          </header>
+          <div class="chart-wrap"><canvas id="tokenChart"></canvas></div>
+        </article>
+
+        <article class="card span-5">
+          <header class="card-head"><div><h2>当前信号</h2><p>最值得注意的四个事实</p></div></header>
+          <div id="signals" class="signal-list"></div>
+        </article>
+
+        <article class="card span-7">
+          <header class="card-head">
+            <div><h2>优化洞察</h2><p>基于近 30 天数据的规则分析</p></div>
+            <button class="ghost" data-goto="insights">查看全部 →</button>
+          </header>
+          <div id="insightPreview" class="insight-preview"></div>
+        </article>
+        <article class="card span-12" id="overviewErrorPanel">
+          <header class="card-head"><div><h2>错误概况</h2><p>当前时间范围内的错误数量与类型分布</p></div></header>
+          <div id="overviewErrorSummary" class="error-summary"></div>
+          <div id="overviewRecommendations" class="recommendation-grid compact"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="view" id="view-projects">
+      <div class="kpi-grid" id="projectKpis"></div>
+      <div class="grid grid-12">
+        <article class="card span-5">
+          <header class="card-head">
+            <div><h2>项目</h2><p>来源：OpenCode 数据库 project 表（会话以 project_id 关联），不是应用设置中的自主项目清单</p></div>
+            <div class="project-actions">
+              <label class="mini-check"><input type="checkbox" id="onlyActiveProjects" checked /> 仅有会话</label>
+              <button class="ghost" id="scanProjectsBtn">扫描仓库</button>
+            </div>
+          </header>
+          <div id="mergeCandidates"></div>
+          <div class="table-wrap project-table-wrap"><table id="projectTable"></table></div>
+          <div class="footnote" id="projectScanMeta"></div>
+        </article>
+        <div class="span-7" id="projectDetail">
+          <article class="card"><div class="empty">选择左侧项目查看仓库现状、完成度与后续计划</div></article>
+        </div>
+        <article class="card span-12" id="repositoryHealthPanel"></article>
+      </div>
+    </section>
+
+    <section class="view" id="view-config">
+      <div id="configDocBody"><article class="card"><div class="empty">正在读取 OpenCode 配置说明…</div></article></div>
+    </section>
+
+    <section class="view" id="view-cost">
+      <div class="grid grid-12">
+        <article class="card span-12">
+          <header class="card-head"><div><h2>模型与渠道</h2><p>成本、每步成本、缓存命中与错误</p></div></header>
+          <div class="table-wrap"><table id="modelTable"></table></div>
+        </article>
+        <article class="card span-12">
+          <header class="card-head"><div><h2>同模型跨渠道对照</h2><p>比较不同 provider / Base URL 的步数、缓存命中与每步 fresh input</p></div></header>
+          <div class="table-wrap"><table id="providerCompare"></table></div>
+        </article>
+        <article class="card span-7">
+          <header class="card-head"><div><h2>Agent 分布</h2><p>按 agent 汇总成本与缓存效率</p></div></header>
+          <div class="table-wrap"><table id="agentTable"></table></div>
+        </article>
+        <article class="card span-5">
+          <header class="card-head"><div><h2>压缩与辅助调用</h2><p>compaction 是独立的成本项</p></div></header>
+          <div id="compactionPanel" class="stat-panel"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="view" id="view-strategy">
+      <div id="strategyBody"><article class="card"><div class="empty">正在读取全量策略数据…</div></article></div>
+    </section>
+
+    <section class="view" id="view-tools">
+      <div class="grid grid-12">
+        <article class="card span-8">
+          <header class="card-head"><div><h2>工具可靠性</h2><p>调用量、错误率、P50 / P95 耗时</p></div></header>
+          <div class="table-wrap"><table id="toolTable"></table></div>
+        </article>
+        <article class="card span-4">
+          <header class="card-head"><div><h2>模型错误</h2><p>finish = error 的分类</p></div></header>
+          <div id="errorList" class="bar-list"></div>
+        </article>
+        <article class="card span-12">
+          <header class="card-head"><div><h2>失败样本</h2><p>按工具聚合的错误类型与最近消息</p></div></header>
+          <div id="toolErrors" class="error-grid"></div>
+        </article>
+        <article class="card span-12" id="rootCauseSection"></article>
+      </div>
+    </section>
+
+    <section class="view" id="view-extensions">
+      <div class="grid grid-12">
+        <article class="card span-7">
+          <header class="card-head">
+            <div><h2>Skill 使用</h2><p>已安装与实际调用，含失败项</p></div>
+            <span class="target" id="skillSummary">—</span>
+          </header>
+          <div id="skillList" class="bar-list rich"></div>
+        </article>
+        <div class="extension-side">
+          <article class="card">
+            <header class="card-head"><div><h2>插件健康</h2><p>OpenCode 日志中的插件 / MCP 错误</p></div></header>
+            <div id="pluginHealth" class="stat-panel"></div>
+          </article>
+          <article class="card">
+            <header class="card-head"><div><h2>未使用 Skill</h2><p>安装但窗口内未调用</p></div></header>
+            <div id="unusedSkills" class="chip-wrap"></div>
+          </article>
+        </div>
+        <article class="card span-6">
+          <header class="card-head"><div><h2>MCP 服务</h2><p>窗口内工具调用量</p></div></header>
+          <div id="mcpList" class="signal-list"></div>
+        </article>
+        <article class="card span-6">
+          <header class="card-head"><div><h2>缓存预热</h2><p>warming 插件结果分布</p></div></header>
+          <div id="warmingPanel" class="stat-panel"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="view" id="view-sessions">
+      <article class="card">
+        <header class="card-head">
+          <div><h2>会话</h2><p>按窗口内会话搜索、翻页；点击查看逐 step 时间线（压缩成本单列）</p></div>
+          <div class="session-actions"><input id="sessionSearch" type="search" placeholder="搜索标题、ID、Agent、模型" aria-label="搜索会话" /><label class="mini-check"><input id="sessionErrors" type="checkbox" /> 仅错误</label><button class="ghost mini" id="sessionSearchBtn">搜索</button></div>
+          <button class="ghost" data-goto="errors">错误分析 →</button>
+        </header>
+        <div class="table-wrap"><table id="sessionTable"></table></div>
+        <div class="pagination" id="sessionPagination"></div>
+      </article>
+    </section>
+
+    <section class="view" id="view-errors">
+      <div class="grid grid-12">
+        <article class="card span-12">
+          <header class="card-head"><div><h2>错误情况汇总</h2><p>按当前时间范围统计模型错误类型、数量占比、样本与待验证原因</p></div><button class="ghost" data-goto="tools">工具可靠性 →</button></header>
+          <div id="errorSummary" class="error-summary"></div>
+        </article>
+        <article class="card span-12">
+          <header class="card-head"><div><h2>配置与优化建议</h2><p>根据当前观测指标触发；建议需要结合 provider 支持项验证</p></div></header>
+          <div id="configRecommendations" class="recommendation-grid"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="view" id="view-insights">
+      <div class="insight-head">
+        <div>
+          <h2>优化洞察</h2>
+          <p>每条结论分成三部分：数据证据、优化方向（未验证）、验证方案。规则按最近 30 天评估；状态由每日快照推进（新发现 / 持续中 / 复发 / 已恢复 / 观察中），恢复后保留记录继续观察。</p>
+        </div>
+        <div class="severity-filter" id="severityFilter">
+          <button data-sev="all" class="active">全部</button>
+          <button data-sev="high">高</button>
+          <button data-sev="medium">中</button>
+          <button data-sev="low">低</button>
+        </div>
+      </div>
+      <div id="findings" class="findings"></div>
+      <div class="footnote" id="analysisMeta"></div>
+    </section>
+  </main>
+
+  <div class="drawer-overlay" id="drawerOverlay"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" tabindex="-1">
+    <header class="drawer-head">
+      <div>
+        <h2 id="drawerTitle">会话详情</h2>
+        <p id="drawerSub">—</p>
+      </div>
+      <button class="icon-btn" id="drawerClose" aria-label="关闭">✕</button>
+    </header>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <script src="/chart.umd.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

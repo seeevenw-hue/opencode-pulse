@@ -1,0 +1,42 @@
+{
+  "name": "opencode-pulse",
+  "version": "0.1.0",
+  "description": "Local usage, cost, cache, and diagnostics dashboard for OpenCode",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "usage-monitor",
+    "cost",
+    "cache",
+    "dashboard"
+  ],
+  "exports": {
+    ".": "./src/index.mjs",
+    "./server": "./src/server/index.mjs",
+    "./rpc": "./src/server/rpc.mjs",
+    "./gui-experimental": "./gui/plugin.toml",
+    "./sidecar": "./src/sidecar/index.mjs"
+  },
+  "files": [
+    "src",
+    "public",
+    "gui",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.mjs",
+    "check": "node --check src/server/runtime.mjs && node --check src/server/index.mjs && node --check src/sidecar/index.mjs && node --check gui/panel.js",
+    "verify:package": "node scripts/verify-package.mjs",
+    "release:check": "node scripts/release-check.mjs",
+    "prepublishOnly": "npm run release:check"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.6.7"
+  }
+}
