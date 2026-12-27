@@ -34,7 +34,7 @@ OpenCode Pulse 是 OpenCode V2 的本地用量监测插件。它以只读方式�
 {
   "plugins": [
     {
-      "package": "opencode-pulse@0.1.0",
+      "package": "opencode-pulse@0.1.1",
       "options": {
         "webDashboard": true,
         "projectInsights": true
@@ -151,6 +151,12 @@ node scripts/verify-package.mjs
 3. 如果提示端口冲突，检查是否有其他程序占用 `4711`，或修改 `port` / `dataDir`
 4. 如果提示所有权冲突，确认没有另一份配置使用同一派生数据库和端口
 5. 如果提示源库 schema 不兼容，保留派生库备份后再删除派生数据以重建
+
+## 赞助与推荐
+
+- **OpenNave**：面向 AI 应用的大模型 API 聚合网关，提供统一的 OpenAI 兼容接口，可在 OpenCode 中通过 Base URL 与 API Key 接入多家模型。通过[作者推荐链接](https://goh.opennave.top/agent-sign-up?aff=1h2E)注册，作者可能获得推广收益；不影响本项目使用。
+
+可选服务与推荐链接说明见 [docs/providers.md](docs/providers.md)。
 
 ## 许可证
 

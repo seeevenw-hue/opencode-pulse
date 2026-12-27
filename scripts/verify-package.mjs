@@ -19,7 +19,7 @@ const files = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).trim(
 // npm deliberately excludes package-lock.json from packed artifacts. The lock is
 // verified in the source package by the caller; the tarball must contain only
 // the runtime package surface and not depend on the workspace.
-const required = ["package/package.json", "package/src/", "package/public/", "package/gui/", "package/README.md"];
+const required = ["package/package.json", "package/src/", "package/public/", "package/gui/", "package/README.md", "package/docs/providers.md"];
 const missing = required.filter((entry) => !files.some((file) => file === entry || file.startsWith(entry)));
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const licenseFiles = files.filter((file) => /(^|\/)(license|copying|notice)(\.|$)/i.test(file));

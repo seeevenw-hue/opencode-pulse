@@ -1,8 +1,17 @@
 {
   "name": "opencode-pulse",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local usage, cost, cache, and diagnostics dashboard for OpenCode",
   "license": "MIT",
+  "homepage": "https://github.com/seeevenw-hue/opencode-pulse#readme",
+  "bugs": {
+    "url": "https://github.com/seeevenw-hue/opencode-pulse/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seeevenw-hue/opencode-pulse.git"
+  },
+  "openNaveReferral": "https://goh.opennave.top/agent-sign-up?aff=1h2E",
   "type": "module",
   "keywords": [
     "opencode",
@@ -23,6 +32,7 @@
     "src",
     "public",
     "gui",
+    "docs",
     "README.md",
     "CHANGELOG.md"
   ],
