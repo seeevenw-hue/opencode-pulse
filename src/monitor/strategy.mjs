@@ -131,7 +131,7 @@ function buildContextGroup(key, label, roots) {
 }
 
 function fitNote(m) {
-  const zero = m.cost < 0.005;
+  const zero = m.zero_cost;
   const out = [];
   if (m.provider.includes("subagent") && m.cost > 1) {
     out.push("观察到子代理渠道成本/缓存指标；这不是能力或质量证据，需按同类任务实测后再决定路由。");
@@ -379,7 +379,7 @@ function buildModelDetails({ stepRows, sessionMap, models, cfg, now }) {
     c.steps++; c.sessions.add(st.session_id); c.cost += cost;
     c.fresh += st.input || 0; c.cache_read += st.cache_read || 0; c.cache_write += st.cache_write || 0;
     c.output += st.output || 0;
-    if (cost < 0.005) c.zero_cost_steps++;
+    if (cost === 0) c.zero_cost_steps++;
     if (st.finish === "error") c.errors++;
     c.retries += st.retry_count || 0;
     if (st.duration_ms != null) c.durations.push(st.duration_ms);
@@ -395,7 +395,7 @@ function buildModelDetails({ stepRows, sessionMap, models, cfg, now }) {
     v.steps++; v.sessions.add(st.session_id); v.cost += cost;
     v.fresh += st.input || 0; v.cache_read += st.cache_read || 0; v.cache_write += st.cache_write || 0;
     v.output += st.output || 0;
-    if (cost < 0.005) v.zero_cost_steps++;
+    if (cost === 0) v.zero_cost_steps++;
     if (st.finish === "error") v.errors++;
     v.retries += st.retry_count || 0;
     if (st.duration_ms != null) v.durations.push(st.duration_ms);
@@ -454,7 +454,7 @@ function buildModelDetails({ stepRows, sessionMap, models, cfg, now }) {
     const hit = pct(c.cache_read, c.cache_read + c.fresh);
     const durations = [...c.durations].sort((a, b) => a - b);
     const ttfts = [...c.ttfts].sort((a, b) => a - b);
-    const zeroCost = steps > 0 && c.cost < 0.005;
+    const zeroCost = steps > 0 && c.cost === 0;
     const errTypes = [...c.errTypes.values()].sort((a, b) => b.count - a.count).map((e) => {
       const msgs = [...e.messages.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([msg, count]) => ({ msg, count }));
       const top = [...e.bySession.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -512,7 +512,7 @@ function buildModelDetails({ stepRows, sessionMap, models, cfg, now }) {
         output_per_step: Math.round(v.output / v.steps),
         errors: v.errors, error_pct: round(pct(v.errors, v.steps), 2),
         retries: v.retries, retry_pct: round(pct(v.retries, v.steps), 2),
-        zero_cost_steps: v.zero_cost_steps, zero_cost: v.cost < 0.005,
+        zero_cost_steps: v.zero_cost_steps, zero_cost: v.cost === 0,
         p50_ms: percentile(vd, 50), first_ts: v.first, last_ts: v.last,
       };
     });
@@ -537,7 +537,7 @@ function buildModelDetails({ stepRows, sessionMap, models, cfg, now }) {
       p50_ms: percentile(durations, 50), p90_ms: percentile(durations, 90), ttft_p50_ms: percentile(ttfts, 50),
       first_ts: c.first, last_ts: c.last,
       sample_note: steps === 0
-        ? "当前配置声明了该渠道 / 模型，但全量历史无调用记录。"
+        ? "当前配置声明了该渠道 / 模型，但本次统计范围内无调用记录。"
         : steps < 10 ? `极小样本（${steps} 步 / ${c.sessions.size} 会话）：仅作记录，不用于渠道对比结论。` : null,
       variants, daily, errors_analysis: { total: c.errors, error_pct: round(pct(c.errors, steps), 2), types: errTypes },
     };
@@ -734,7 +734,7 @@ export function buildStrategy(db, { now = Date.now(), since = now - 30 * DAY, co
   // ---- model profiles ----
   const totalCost = [...modelMap.values()].reduce((a, m) => a + m.cost, 0);
   const totalSteps = [...modelMap.values()].reduce((a, m) => a + m.steps, 0);
-  const zeroSteps = [...modelMap.values()].reduce((a, m) => a + (m.cost < 0.005 ? m.steps : 0), 0);
+  const zeroSteps = stepRows.filter((step) => (step.cost || 0) === 0).length;
   const taskCreditByModel = new Map(); // key -> Map(task -> {steps, cost})
   for (const [task, tm] of taskModel) {
     for (const [key, c] of tm) {
@@ -768,7 +768,7 @@ export function buildStrategy(db, { now = Date.now(), since = now - 30 * DAY, co
         agents: [...m.agents.values()].map((a) => ({ agent: a.agent, steps: a.steps, cost: round(a.cost, 4) })).sort((a, b) => b.steps - a.steps),
         tasks: [...(taskCreditByModel.get(m.key)?.values() || [])].map((t) => ({ task: t.task, steps: t.steps, cost: round(t.cost, 4) })).sort((a, b) => b.steps - a.steps),
       };
-      profile.zero_cost = profile.cost < 0.005;
+      profile.zero_cost = m.cost === 0;
       profile.fit = fitNote(profile);
       return profile;
     })
@@ -868,7 +868,7 @@ export function buildStrategy(db, { now = Date.now(), since = now - 30 * DAY, co
       findings.push(`${g.label}：压缩 ≥4 次的根会话占该组 ${h ? h.session_share : 0}% 的会话数、${h ? h.cost_share : 0}% 的成本；无压缩会话每轮提示 $${nc.cost_per_prompt ?? "—"}（命中 ${nc.hit}%），有压缩会话 $${wc.cost_per_prompt ?? "—"}（命中 ${wc.hit}%），其中重度压缩 $${h?.cost_per_prompt ?? "—"}。相关而非因果：长会话本身承载更复杂的任务。`);
     }
     const ah = all.compare.heavy;
-    findings.push(`全部根会话中，${all.compare.with_comp.sessions} 个发生过压缩的会话占根会话成本 ${all.compare.with_comp.cost_share}%；重度压缩 ${ah.sessions} 个占 ${ah.cost_share}%。压缩调用自身成本很低，成本主要来自长会话中持续的模型步。`);
+    findings.push(`全部根会话中，${all.compare.with_comp.sessions} 个发生过压缩的会话占根会话助手成本 ${all.compare.with_comp.cost_share}%；重度压缩 ${ah.sessions} 个占 ${ah.cost_share}%。压缩调用成本单列，不能据此断言压缩便宜或拆分会话更省。`);
   }
   const subModel = models.find((m) => m.provider.includes("subagent") && m.cost > 1);
   if (subModel) {
@@ -876,20 +876,21 @@ export function buildStrategy(db, { now = Date.now(), since = now - 30 * DAY, co
   }
 
   const recommendations = [];
+  const promptCost = (value) => value == null ? "暂无提示样本" : `$${value}`;
   if (paidTop) {
     const mainModels = models.filter((m) => m.provider === paidTop.provider && m.model === paidTop.model);
     const mainSteps = mainModels.reduce((a, m) => a + m.steps, 0);
     const mainCost = mainModels.reduce((a, m) => a + m.cost, 0);
     const g = contextGroups.find((x) => x.key === "paid") || contextGroups[0];
     recommendations.push({
-      id: "main-default", priority: "保持 + 控长会话",
-      title: "主代理继续用高能力付费模型，成本控制重点放在超长会话",
+      id: "main-default", priority: "核对成本来源",
+      title: "核对主要成本模型与长会话，先建立同类任务基线",
       target: "opencode.jsonc → model（主代理默认模型）",
-      current: defaultModel,
-      proposal: `保留 ${defaultModel} 作为复杂编码 / QA / 规划主模型；给超长会话设成本与步骤边界，独立子任务另起会话或交给子代理。`,
+      current: defaultModel || "当前配置未显式指定默认模型",
+      proposal: `先核对 ${defaultModel || `${paidTop.provider || "未知渠道"}/${paidTop.model || "未知模型"}`} 与实际任务的对应关系；对高成本会话设置观察边界。没有质量评分，不据此判断模型能力或建议直接切换。`,
       evidence: [
         `${paidTop.provider}/${paidTop.model} 各变体共 ${mainSteps} 步、$${mainCost.toFixed(2)}，占全量步成本 ${round(pct(mainCost, totalCost), 1)}%；错误率 ${round(pct(mainModels.reduce((a, m) => a + m.errors, 0), mainSteps), 2)}%。`,
-        g ? `该模型根会话中，有压缩会话每轮提示成本 $${g.compare.with_comp.cost_per_prompt}，无压缩 $${g.compare.no_comp.cost_per_prompt}；重度压缩会话（${g.compare.heavy?.sessions ?? 0} 个）占该组成本 ${g.compare.heavy?.cost_share ?? 0}%。` : "",
+        g ? `根会话样本中，有压缩会话每轮提示成本 ${promptCost(g.compare.with_comp.cost_per_prompt)}，无压缩 ${promptCost(g.compare.no_comp.cost_per_prompt)}；重度压缩会话（${g.compare.heavy?.sessions ?? 0} 个）占该组成本 ${g.compare.heavy?.cost_share ?? 0}%。` : "",
       ].filter(Boolean),
       verification: "按周对比该模型成本、会话数、错误率；挑 2–3 个超长会话把独立子任务拆到新会话或子代理，核对总成本与返工情况（质量未在数据中度量）。",
       confidence: "中：成本与缓存数据直接；拆分后的产出质量未验证",
@@ -962,7 +963,7 @@ export function buildStrategy(db, { now = Date.now(), since = now - 30 * DAY, co
       steps: totalSteps, cost: round(totalCost, 4),
       zero_cost_steps: zeroSteps, zero_cost_step_pct: round(pct(zeroSteps, totalSteps), 1),
       compaction_steps: compactionSteps, compaction_cost: round(compactionCost, 4),
-      compaction_cost_share: round(pct(compactionCost, totalCost), 2),
+      compaction_cost_share: round(pct(compactionCost, totalCost + compactionCost), 2),
     },
     models,
     modelDetails,

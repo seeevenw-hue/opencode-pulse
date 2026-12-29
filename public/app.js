@@ -18,6 +18,7 @@ const state = {
   drawerPages: { capabilities: 1, tools: 1, children: 1, errors: 1 },
   sessionPage: 1,
   sessionQuery: "",
+  sessionRows: [],
   sessionError: false,
   sessionRequest: 0,
   drawerRequest: 0,
@@ -134,6 +135,22 @@ function sortableHeader(label, col, type = "number", direction = "desc", cls = "
 function cacheWithDelta(hit, previousHit) {
   const change = delta(hit, previousHit, { unit: "pp" });
   return `${pct(hit)}${change.text === "—" ? "" : ` <span class="cache-delta ${change.cls}">· ${change.text}</span>`}`;
+}
+
+function compactionShare(o) {
+  const total = o.kpis.cost + o.compactions.cost;
+  return total > 0 ? o.compactions.cost / total * 100 : null;
+}
+
+function sessionCsv(rows, range) {
+  const cell = (value) => {
+    let text = String(value ?? "");
+    if (/^[\s\uFEFF]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const header = ["时间范围", "会话ID", "标题", "Agent", "最近执行模型", "助手成本_USD", "压缩成本_USD", "合计成本_USD", "助手步数", "缓存命中_%", "助手错误数", "最近活动_ISO"];
+  const lines = rows.map((row) => [range, row.id, row.title, row.agent, row.model, row.cost, row.compaction_cost || 0, Number(((row.cost || 0) + (row.compaction_cost || 0)).toFixed(8)), row.steps, row.hit, row.errors, row.last ? new Date(row.last).toISOString() : ""]);
+  return "\uFEFF" + [header, ...lines].map((line) => line.map(cell).join(",")).join("\r\n");
 }
 
 function sparkline(values, color = COLORS.accent, width = 92, height = 28) {
@@ -316,13 +333,13 @@ function renderModelMix(o) {
 function renderSignals(o) {
   const topSession = o.sessions[0];
   const worstTool = [...o.tools].filter((t) => t.calls >= 20).sort((a, b) => b.errorPct - a.errorPct)[0];
-  const compShare = o.kpis.cost ? (o.compactions.cost / o.kpis.cost) * 100 : 0;
+  const compShare = compactionShare(o);
   const w = o.extensions.warming;
   const wRate = w.hit + w.miss ? (w.hit / (w.hit + w.miss)) * 100 : null;
   const rows = [
     { k: "成本最高会话", s: topSession ? `${topSession.agent} · ${topSession.steps} steps` : "—", v: topSession ? money(topSession.cost) : "—", cls: "warn" },
     { k: "错误率最高工具", s: worstTool ? `${worstTool.errors}/${worstTool.calls} 失败 · P95 ${dur(worstTool.p95)}` : "—", v: worstTool ? pct(worstTool.errorPct) : "—", cls: worstTool && worstTool.errorPct >= 10 ? "bad" : "warn" },
-    { k: "压缩成本占比", s: `${o.compactions.c} 次 · hit ${pct(o.compactions.hit)}`, v: pct(compShare), cls: compShare > 3 ? "bad" : "good" },
+    { k: "压缩成本占比", s: `${o.compactions.c} 次 · 分母含助手与压缩成本`, v: pct(compShare), cls: compShare == null ? "" : compShare > 3 ? "bad" : "good" },
     { k: "缓存预热命中", s: `${w.hit} hit / ${w.miss} miss / ${w.stopped} 停止`, v: wRate == null ? "—" : pct(wRate), cls: wRate == null ? "" : wRate >= 70 ? "good" : wRate >= 50 ? "warn" : "bad" },
   ];
   $("#signals").innerHTML = rows.map((r) => `
@@ -365,7 +382,7 @@ function findingCard(f, full = false) {
   const sevLabel = sev === "high" ? "高" : sev === "medium" ? "中" : "低";
   const life = f.lifecycle ? (LIFE_LABEL[f.lifecycle.status] || { label: f.lifecycle.status }) : null;
   if (!full) {
-    return `<div class="mini-insight ${sev}" data-goto="insights">
+    return `<div class="mini-insight ${sev}" data-goto="insights" tabindex="0" role="button" aria-label="查看洞察：${esc(f.title)}">
       <span class="bar"></span>
       <div><div class="t">${esc(f.title)} ${life ? `<span class="mini-life ${esc(f.lifecycle.status)}">${esc(life.label)}</span>` : ""}</div><div class="d">${esc(f.summary)}</div></div>
       <span class="sev">${sevLabel}</span>
@@ -422,11 +439,12 @@ function configRecommendations(o) {
   const totalErrors = errors.reduce((sum, item) => sum + (item.c || 0), 0);
   const retryErrors = errors.filter((e) => /rate|429|timeout|overload|unavailable|network/i.test(`${e.type} ${e.sample || ""}`)).reduce((sum, e) => sum + e.c, 0);
   const items = [];
+  if (!o.kpis.steps && !o.compactions.c) return [{ title: "当前窗口暂无模型记录", signal: "没有样本，暂不判断缓存与可靠性", cause: "可能尚未使用模型，或采集窗口未覆盖历史数据。", action: "先扩大时间范围，或确认右上角的采集状态；完成一次正常会话后再观察。", config: "请在设置与口径中核对数据来源；没有记录不等于没有费用。" }];
   if (hit != null && hit < 80) items.push({ title: "提升缓存命中", signal: `当前命中率 ${pct(hit)}，低于 80% 参考目标`, cause: "常见可验证因素包括动态内容导致前缀不稳定、请求间上下文差异，或模型 / provider 缓存策略差异。", action: "核对模型是否支持 prompt caching；保持 system prompt、工具定义与稳定上下文前缀一致，把动态内容放到后部。若使用支持缓存预热的扩展，可对高频固定前缀配置预热，并观察 cache.read 与 fresh input 的变化。", config: "优先检查 OpenCode provider/model 配置和已安装 warming 插件的规则；缓存键通常由稳定前缀/请求内容决定，避免把时间戳、随机 ID 等放进可缓存前缀。" });
   if (totalErrors) items.push({ title: "降低模型调用错误", signal: `${int(totalErrors)} 次错误 · ${retryErrors ? `${int(retryErrors)} 次疑似限流 / 超时 / 瞬时故障` : "按错误类型检查"}`, cause: "错误分类与消息样本用于定位线索；不能仅凭聚合数据确认服务端根因。", action: "先按类型核对 provider 状态、请求体 / 上下文限制与网络日志。对 429、超时或临时不可用，评估有上限的指数退避与抖动；对认证、参数错误避免自动重试。", config: "检查 provider 的 timeout、重试次数 / backoff、备用渠道 failover 设置；仅对幂等请求启用重试，并设置总耗时上限。" });
-  const compactionShare = o.kpis.cost ? (o.compactions.cost / o.kpis.cost) * 100 : 0;
-  if (compactionShare > 3) items.push({ title: "优化上下文压缩", signal: `压缩成本占比 ${pct(compactionShare)}，高于 3% 观察线`, cause: "长会话与大工具输出可能增加压缩频率；相关性不代表压缩本身造成成本。", action: "检查高输出工具调用，优先限制无关 stdout、日志与大文件内容；按任务拆分上下文，并验证压缩触发时机对质量的影响。", config: "查看 compaction / context 限制相关配置（若当前 OpenCode 版本或扩展提供），调整前记录基线并小范围验证。" });
-  if (!items.length) items.push({ title: "維持当前策略并持续观察", signal: "当前未触发明显的缓存、错误或压缩异常", cause: "数据窗口内指标处于参考范围，仍需结合任务质量与 provider 侧指标评估。", action: "保持配置并观察命中率、错误率、延迟与成本趋势；新增加模型或 provider 后重新建立基线。", config: "可在 OpenCode 配置中核对 provider/model、环境变量与扩展配置；不同 provider 支持的缓存、重试和压缩参数不同，避免直接照搬。" });
+  const share = compactionShare(o);
+  if (share > 3) items.push({ title: "优化上下文压缩", signal: `压缩占助手与压缩合计成本 ${pct(share)}，高于 3% 观察线`, cause: "长会话与大工具输出可能增加压缩频率；相关性不代表压缩本身造成成本。", action: "检查高输出工具调用，优先限制无关 stdout、日志与大文件内容；按任务拆分上下文，并验证压缩触发时机对质量的影响。", config: "查看 compaction / context 限制相关配置（若当前 OpenCode 版本或扩展提供），调整前记录基线并小范围验证。" });
+  if (!items.length) items.push({ title: "维持当前策略并持续观察", signal: "当前未触发明显的缓存、错误或压缩异常", cause: "数据窗口内指标处于参考范围，仍需结合任务质量与 provider 侧指标评估。", action: "保持配置并观察命中率、错误率、延迟与成本趋势；新增加模型或 provider 后重新建立基线。", config: "可在 OpenCode 配置中核对 provider/model、环境变量与扩展配置；不同 provider 支持的缓存、重试和压缩参数不同，避免直接照搬。" });
   return items;
 }
 
@@ -520,12 +538,12 @@ function renderCost(o) {
       </tr>`).join("")}</tbody>`;
 
   const c = o.compactions;
-  const share = o.kpis.cost ? (c.cost / o.kpis.cost) * 100 : 0;
+  const share = compactionShare(o);
   $("#compactionPanel").innerHTML = `
     <div class="stat"><div class="k">压缩次数</div><div class="v">${int(c.c)}</div></div>
     <div class="stat"><div class="k">压缩成本</div><div class="v">${money(c.cost)}</div></div>
-    <div class="stat"><div class="k">成本占比</div><div class="v">${pct(share)}</div></div>
-    <div class="stat"><div class="k">缓存命中</div><div class="v">${pct(c.hit)}</div></div>
+    <div class="stat"><div class="k">占助手与压缩合计成本</div><div class="v">${pct(share)}</div></div>
+    <div class="stat"><div class="k">缓存命中</div><div class="v">${c.input + c.cache_read ? pct(c.hit) : "—"}</div></div>
     <div class="stat"><div class="k">输入 token</div><div class="v">${tok(c.input)}</div></div>
     <div class="stat"><div class="k">输出 token</div><div class="v">${tok(c.output)}</div></div>
     <div class="stat full"><div class="k">解读</div><div class="v" style="font-size:12px;font-family:var(--sans);color:var(--muted);line-height:1.5">压缩是独立于普通模型步的成本项。若占比持续高于 3%，优先治理单条工具输出与长会话，而不是换模型。</div></div>`;
@@ -606,7 +624,7 @@ function renderTools(o) {
        <div class="error-card" style="font-size:13px">
          <p style="color:var(--faint);margin:0 0 8px">最近 6 条错误的具体来源：</p>
          <ul style="margin:0 0 8px 20px;color:var(--text)">
-           ${errorRootCauses.map(c => `<li><span class="mono">${c.type}</span> · <span class="pill">${c.model}</span> · ${c.agent} · ${esc(c.msg)}</li>`).join("")}
+           ${errorRootCauses.map(c => `<li><span class="mono">${esc(c.type)}</span> · <span class="pill">${esc(c.model)}</span> · ${esc(c.agent)} · ${esc(c.msg)}</li>`).join("")}
          </ul>
          <div style="color:var(--muted);font-size:11px">建议：按上述模式定位具体会话，检查网络/配置/上下文问题。</div>
        </div>`
@@ -663,34 +681,42 @@ function renderExtensions(o) {
 function renderSessions(o) {
   const sessions = Array.isArray(o) ? o : (o?.sessions || []);
   $("#sessionTable").innerHTML = `
-    <thead><tr><th>会话</th><th>Agent</th><th>模型</th><th class="num">成本</th><th class="num">步数</th><th class="num">缓存</th><th class="num">错误</th>${sortableHeader("最近", 7, "date", "desc", "num")}</tr></thead>
+    <thead><tr><th>会话</th><th>Agent</th><th>模型</th><th class="num">成本</th><th class="num">步数</th><th class="num">缓存</th><th class="num">错误</th><th class="num">最近活动</th></tr></thead>
     <tbody>${sessions.map((s) => `
       <tr data-session="${esc(s.id)}" tabindex="0" role="button" aria-label="打开会话 ${esc(s.title || s.id)}" style="cursor:pointer">
         <td><div style="max-width:440px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title || s.id)}</div><div class="dim mono" style="font-size:10px">${esc(s.id.slice(0, 22))}${s.parent ? " · sub" : ""}</div></td>
         <td><span class="pill ${s.parent ? "sub" : "main"}">${esc(s.agent)}</span></td>
         <td class="mono dim">${esc(shortModel(s.model))}</td>
-        <td class="num">${money(s.cost)}</td>
+        <td class="num">${money(s.cost)}${s.compactions ? `<div class="dim" style="font-size:10px">压缩另计 ${money(s.compaction_cost)}</div>` : ""}</td>
         <td class="num">${int(s.steps)}</td>
         <td class="num">${pct(s.hit)}</td>
         <td class="num" style="color:${s.errors ? "var(--rose)" : "var(--faint)"}">${s.errors}</td>
         <td class="num dim" data-sort-value="${s.last || 0}">${dateShort(s.last)}</td>
-      </tr>`).join("")}</tbody>`;
+      </tr>`).join("") || `<tr><td colspan="8" class="empty">没有匹配的会话，请清空筛选或扩大时间范围。</td></tr>`}</tbody>`;
   applySavedSort($("#sessionTable"));
 }
 
 async function loadSessions(page = state.sessionPage) {
   const request = ++state.sessionRequest;
   state.sessionPage = page;
-  const params = new URLSearchParams({ range: state.range, page: String(page), pageSize: "30", query: state.sessionQuery, errorsOnly: String(state.sessionError), sort: "cost", direction: "desc" });
+  const params = new URLSearchParams({ range: state.range, page: String(page), pageSize: "30", query: state.sessionQuery, errorsOnly: String(state.sessionError), sort: $("#sessionSort").value, direction: "desc" });
+  $("#sessionTable").setAttribute("aria-busy", "true");
+  $("#sessionExport").disabled = true;
+  $("#sessionPagination").textContent = "正在查询…";
   try {
     const r = await fetch(`/api/sessions?${params}`, { cache: "no-store" });
     const d = await r.json();
     if (request !== state.sessionRequest) return;
     if (d.error) throw new Error(d.error);
+    state.sessionPage = d.page;
+    state.sessionRows = d.items || [];
+    state.sessionExportRange = params.get("range");
+    $("#sessionExport").disabled = !state.sessionRows.length;
     renderSessions(d.items || []);
     const el = $("#sessionPagination");
     if (el) el.innerHTML = `<button class="ghost mini" data-session-page="${d.page - 1}" ${d.page <= 1 ? "disabled" : ""}>← 上一页</button><span>第 ${d.page} / ${d.totalPages} 页 · 共 ${int(d.total)} 条</span><button class="ghost mini" data-session-page="${d.page + 1}" ${d.page >= d.totalPages ? "disabled" : ""}>下一页 →</button>`;
-  } catch (err) { if (request === state.sessionRequest) $("#sessionTable").innerHTML = `<tbody><tr><td colspan="8" class="empty">会话加载失败：${esc(err.message)}</td></tr></tbody>`; }
+  } catch (err) { if (request === state.sessionRequest) { $("#sessionTable").innerHTML = `<tbody><tr><td colspan="8" class="empty">会话加载失败：${esc(err.message)}，请点击搜索重试。</td></tr></tbody>`; $("#sessionPagination").textContent = ""; } }
+  finally { if (request === state.sessionRequest) $("#sessionTable").setAttribute("aria-busy", "false"); }
 }
 
 /* ------------------------------- projects ------------------------------- */
@@ -797,11 +823,12 @@ function renderProjects(projects, scan, candidates = []) {
   const scoped = state.projectFilter ? list.filter((p) => state.projectFilter.includes(p.id)) : list;
   const filtered = [...(onlyActive ? scoped.filter((p) => p.lifetime_sessions > 0 || p.sessions > 0) : scoped)]
     .sort((a, b) => (b.sessions - a.sessions) || (b.cost - a.cost) || ((b.last_at || 0) - (a.last_at || 0)));
+  $("#projectFilterNote").innerHTML = state.projectFilter ? `<div class="project-filter-note">仓库健康定位：当前显示 ${filtered.length} 个项目 <button class="ghost mini" id="resetProjectFilter">清除定位筛选</button></div>` : "";
   $("#projectTable").innerHTML = `
     <thead><tr><th>项目</th><th>状态</th><th class="num">成本</th><th class="num">命中</th><th class="num">完成度</th></tr></thead>
     <tbody>${filtered.map((p) => {
       const st = projectStatus(p);
-      return `<tr data-project="${esc(p.id)}" class="${p.id === state.currentProject ? "selected" : ""}" style="cursor:pointer">
+      return `<tr data-project="${esc(p.id)}" tabindex="0" role="button" aria-label="查看项目 ${esc(p.label)}" class="${p.id === state.currentProject ? "selected" : ""}" style="cursor:pointer">
         <td><div class="project-name"><span>${esc(p.label)}</span>${p.member_count > 1 ? `<span class="pill merge-pill">合并 ${p.member_count}</span>` : ""}</div><div class="dim mono project-path" title="${esc(p.worktree)}">${esc(shortPath(p.worktree))}${p.branch ? " · " + esc(p.branch) : ""}</div></td>
         <td><span class="pill ${st.cls}">${esc(st.label)}</span></td>
         <td class="num" data-sort-value="${p.cost || 0}">${money(p.cost)}</td>
@@ -1104,8 +1131,8 @@ function resetPlanForm() {
 async function mutatePlan(url, method, body) {
   const r = await fetch(url, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok || d.error) throw new Error(d.error || `HTTP ${r.status}`);
@@ -1298,9 +1325,9 @@ function renderDrawer(d) {
   const s = d.session, t = d.totals;
   $("#drawerTitle").textContent = s.title || s.id;
   $("#drawerSub").textContent = `${s.agent || "—"} · ${s.id}`;
-  const hit = t.cache_read + t.input ? (t.cache_read / (t.cache_read + t.input)) * 100 : 0;
+  const hit = t.cache_read + t.input ? (t.cache_read / (t.cache_read + t.input)) * 100 : null;
   const capabilities = [...(d.capabilities || []), ...(d.extensions || []).map((x) => ({ ...x, kind: "extension" })), ...(d.pluginTools || [])];
-  const errors = d.steps.filter((x) => x.finish === "error").slice().reverse();
+  const errors = d.errorSteps || d.steps.filter((x) => x.finish === "error").slice().reverse();
   const page = (key, rows) => {
     const size = 10;
     const pages = Math.max(1, Math.ceil(rows.length / size));
@@ -1334,7 +1361,7 @@ function renderDrawer(d) {
       <span>最近活动 ${d.state?.age_ms != null ? dur(d.state.age_ms) + " 前" : "—"}</span>
       ${d.session.idle_outcome ? `<span>idle outcome：${esc(d.session.idle_outcome)}</span>` : ""}
     </div>
-    <div class="drawer-note">窗口 ${d.range || "all"} · 成本含压缩（表内成本仅 assistant 步）</div>
+    <div class="drawer-note">窗口 ${d.range || "all"} · 成本含压缩（表内成本仅 assistant 步）${d.stepsTruncated ? ` · 轨迹仅展示最近 ${d.steps.length} / ${d.stepCount} 步；汇总与错误列表为窗口全量` : ""}</div>
     ${d.project ? `<div class="drawer-project">
       <span class="k">项目</span>
       <span class="mono project-inline-name">${esc(d.project.label || d.project.name || String(d.project.worktree || "").split("/").filter(Boolean).pop() || d.project.id)}</span>
@@ -1354,7 +1381,7 @@ function renderDrawer(d) {
   applySavedSort($("#sessionTable"));
   $("#drawerBody").innerHTML = body;
 
-  const labels = d.steps.map((_, i) => `#${i + 1}`);
+  const labels = d.steps.map((_, i) => `#${(d.stepCount || d.steps.length) - d.steps.length + i + 1}`);
   if (state.drawerChart) { state.drawerChart.destroy(); state.drawerChart = null; }
   const el = document.getElementById("sessionChart");
   if (el && d.steps.length) {
@@ -1428,7 +1455,7 @@ function renderModelDetail(d, selectedProvider) {
 
   let body = "";
   if (!ch.steps) {
-    body = `<div class="md-empty">该渠道在当前 opencode 配置中声明了此模型${ch.base_url ? `（Base URL：<span class="mono">${esc(ch.base_url)}</span>）` : ""}，但全量已采集历史中没有调用记录，暂无法给出缓存或报错指标。配置存在不等于历史一直在用。</div>`;
+    body = `<div class="md-empty">该渠道在当前 opencode 配置中声明了此模型${ch.base_url ? `（Base URL：<span class="mono">${esc(ch.base_url)}</span>）` : ""}，但本次统计范围内没有调用记录，暂无法给出缓存或报错指标。配置存在不等于历史一直在用。</div>`;
   } else {
     const kpis = [
       { k: "步数 / 会话", v: `${int(ch.steps)} / ${int(ch.sessions)}`, s: `零成本步 ${pct(ch.zero_cost_step_pct)}` },
@@ -1503,12 +1530,13 @@ function renderStrategy(s) {
   const detailState = state.strategyDetail && s.modelDetails && s.modelDetails[state.strategyDetail.model] ? state.strategyDetail : null;
   if (state.strategyDetail && !detailState) state.strategyDetail = null;
   const t = s.totals, p = s.period;
+  const scope = state.strategyWindow ? `当前窗口 ${state.range}` : "全量历史";
   const from = p.from ? new Date(p.from).toLocaleDateString("zh-CN") : "—";
   const to = p.to ? new Date(p.to).toLocaleDateString("zh-CN") : "—";
   const paidMain = s.models.find((m) => !m.zero_cost);
   const kpis = [
-    { label: "全量助手步", value: int(t.steps), sub: `零记录成本 ${pct(t.zero_cost_step_pct)}` },
-    { label: "全量记录成本", value: money(t.cost), sub: `压缩 ${int(t.compaction_steps)} 次 · ${money(t.compaction_cost)} (${pct(t.compaction_cost_share, 2)})` },
+    { label: `${scope}助手步`, value: int(t.steps), sub: `零记录成本 ${pct(t.zero_cost_step_pct)}` },
+    { label: `${scope}助手成本`, value: money(t.cost), sub: `压缩另计 ${money(t.compaction_cost)} · 占合计 ${pct(t.compaction_cost_share, 2)}` },
     { label: "根会话 / 子会话", value: `${int(t.root_sessions)} / ${int(t.sub_sessions)}`, sub: `已评分会话 ${int(t.scored_sessions)}` },
     { label: "主力付费模型", value: paidMain ? esc(shortModel(paidMain.model)) : "—", sub: paidMain ? `${paidMain.provider}${paidMain.variant ? " · " + paidMain.variant : ""}` : "无记录成本" },
   ];
@@ -1607,7 +1635,7 @@ function renderStrategy(s) {
     <div class="kpi-grid">${kpis.map((c) => `<div class="kpi"><div class="label"><span>${c.label}</span></div><div class="value" style="font-size:22px">${c.value}</div><div class="foot"><span class="dim mono" style="font-size:10.5px">${c.sub}</span></div></div>`).join("")}</div>
     <div class="grid grid-12">
       <article class="card span-12">
-        <header class="card-head"><div><h2>策略结论摘要</h2><p>全量历史 ${esc(from)} ~ ${esc(to)}（${int(p.days)} 天）· 仅统计已记录步骤；启发式与因果边界见末尾</p></div><span class="target">数据口径：全量历史</span></header>
+        <header class="card-head"><div><h2>策略结论摘要</h2><p>${esc(scope)} ${esc(from)} ~ ${esc(to)}（${int(p.days)} 天）· 仅统计已记录步骤；启发式与因果边界见末尾</p></div><span class="target">数据口径：${esc(scope)}</span></header>
         <ul class="strategy-findings">${s.findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
       </article>
 
@@ -1619,7 +1647,7 @@ function renderStrategy(s) {
       <article class="card span-12">
         <header class="card-head"><div><h2>根会话上下文策略：单会话多压缩 vs 多会话短上下文</h2><p>仅根会话（不含子代理），按会话内压缩次数与用户提示数分桶；成本为会话内 assistant 步成本（压缩成本单列说明）</p></div></header>
         ${contextHtml}
-        <p class="strategy-note">怎么读：同一任务下，新会话每轮提示成本最低、缓存命中最高；长会话中持续携带历史上下文，fresh/步与每提示成本更高。但分桶按任务规模自然分层（长任务才会压缩），这是相关而非因果——不能据此断言把同一复杂任务拆成多个新会话即可保持同等质量或更省。压缩调用自身只占压缩成本的 ${pct(t.compaction_cost_share, 2)}，大头来自压缩后的长上下文继续推理。</p>
+        <p class="strategy-note">怎么读：按当前样本比较不同上下文分桶的成本与缓存；分桶受任务规模影响，这是相关性而非因果，不能据此断言拆分会话更省或质量相同。压缩成本单独列出，不与普通助手步成本混算。</p>
       </article>
 
       <article class="card span-12">
@@ -1658,22 +1686,25 @@ async function loadStrategy(force = false) {
     if (state.tab === "strategy") renderStrategy(state.strategy);
     return;
   }
-  if (state.strategyLoading) return;
+  if (state.strategyLoading) { state.strategyReload = true; return; }
   state.strategyLoading = true;
+  const scope = `${!!state.strategyWindow}:${state.range}`;
   try {
     const r = await fetch(state.strategyWindow ? `/api/strategy?range=${state.range}` : "/api/strategy", { cache: "no-store" });
     const d = await r.json();
     if (d.error) throw new Error(d.error);
+    if (scope !== `${!!state.strategyWindow}:${state.range}`) { state.strategyReload = true; return; }
     state.strategy = d;
     state.strategyAt = Date.now();
     if (state.tab === "strategy") renderStrategy(d);
   } catch (err) {
-    if (state.tab === "strategy") {
+    if (state.tab === "strategy" && scope === `${!!state.strategyWindow}:${state.range}`) {
       const el = $("#strategyBody");
       if (el) el.innerHTML = `<article class="card"><div class="empty">策略数据加载失败：${esc(err.message)}</div></article>`;
     }
   } finally {
     state.strategyLoading = false;
+    if (state.strategyReload) { state.strategyReload = false; if (state.tab === "strategy") loadStrategy(true); }
   }
 }
 
@@ -1781,6 +1812,8 @@ function syncRangeControls() {
 $$(".range button").forEach((b) => b.addEventListener("click", () => {
   if (b.disabled) return;
   state.range = b.dataset.range;
+  state.sessionPage = 1;
+  ++state.sessionRequest;
   localStorage.setItem("pulse.range", state.range);
   $$(".range button").forEach((x) => x.classList.toggle("active", x === b));
   state.strategy = null;
@@ -1806,7 +1839,7 @@ function navigate(tab, updateHash = true) {
     x.classList.toggle("active", x.dataset.group === group);
     x.setAttribute("aria-current", x.dataset.group === group ? "page" : "false");
   });
-  $("#subtabs").innerHTML = navigation[group].map(([id, label]) => `<button data-tab="${id}" class="${id === state.tab ? "active" : ""}" aria-current="${id === state.tab ? "page" : "false"}">${label}</button>`).join("");
+  $("#subtabs").innerHTML = navigation[group].map(([id, label]) => `<button data-tab="${id}" class="${id === state.tab ? "active" : ""}" aria-current="${id === state.tab ? "page" : "false"}">${id === "strategy" && state.strategyWindow ? "模型策略 · 当前窗口" : label}</button>`).join("");
   $("#subtabs").hidden = navigation[group].length === 1;
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${state.tab}`));
   syncRangeControls();
@@ -1882,6 +1915,7 @@ if (strategyEl) {
 }
 
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#resetProjectFilter")) { state.projectFilter = null; renderProjects(state.data?.projects || [], state.data?.scan, state.data?.mergeCandidates || []); return; }
   const sessionPage = e.target.closest("[data-session-page]");
   if (sessionPage && !sessionPage.disabled) { loadSessions(Number(sessionPage.dataset.sessionPage)); return; }
   const drawerTab = e.target.closest("[data-drawer-tab]");
@@ -1947,6 +1981,8 @@ async function openSessionPage(id, page) {
 $("#drawerClose").addEventListener("click", closeDrawer);
 $("#drawerOverlay").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => {
+  const action = e.target.closest("tr[data-project], .mini-insight[data-goto]");
+  if (action && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); action.click(); return; }
   const sessionRow = e.target.closest("tr[data-session]");
   if (sessionRow && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSession(sessionRow.dataset.session); return; }
   if (e.key === "Escape") { closeDrawer(); return; }
@@ -1978,6 +2014,19 @@ $("#sessionSearchBtn")?.addEventListener("click", () => {
 });
 $("#sessionSearch")?.addEventListener("keydown", (e) => { if (e.key === "Enter") $("#sessionSearchBtn").click(); });
 $("#sessionErrors")?.addEventListener("change", () => { state.sessionError = $("#sessionErrors").checked; loadSessions(1); });
+$("#sessionSort").addEventListener("change", () => loadSessions(1));
+$("#sessionReset").addEventListener("click", () => {
+  $("#sessionSearch").value = ""; $("#sessionErrors").checked = false;
+  state.sessionQuery = ""; state.sessionError = false; loadSessions(1);
+});
+$("#sessionExport").addEventListener("click", () => {
+  if (!state.sessionRows.length || $("#sessionExport").disabled) return;
+  const url = URL.createObjectURL(new Blob([sessionCsv(state.sessionRows, state.sessionExportRange)], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url; link.download = `pulse-sessions-${state.sessionExportRange}-page${state.sessionPage}.csv`;
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
 const es = new EventSource("/api/stream");
 es.addEventListener("hello", () => {

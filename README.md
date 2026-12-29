@@ -8,7 +8,7 @@ OpenCode Pulse 是 OpenCode V2 的本地用量监测插件。它以只读方式�
 - 不保存 prompt 正文、工具入参/出参正文或 API key
 - 派生数据默认只写入本机用户数据目录
 
-> 发布状态：公开发布准备中。当前尚未发布到 npm，许可证为 MIT，详见 [LICENSE](LICENSE)。
+> 发布状态：源码与安装包通过 [GitHub Releases](https://github.com/seeevenw-hue/opencode-pulse/releases) 分发，当前版本 `0.1.2`；尚未发布到 npm。许可证为 MIT，详见 [LICENSE](LICENSE)。
 
 ## 环境要求
 
@@ -19,7 +19,7 @@ OpenCode Pulse 是 OpenCode V2 的本地用量监测插件。它以只读方式�
 ## 功能
 
 - **总览**：成本、缓存、步数、错误率、趋势和信号，支持 `24h` / `7d` / `30d` / `90d`
-- **会话**：按时间范围查询会话、成本、模型与错误，并查看逐 step 时间线和工具流
+- **会话**：按时间范围搜索、全量排序与分页，导出当前页CSV，并查看逐 step 时间线和工具流；助手成本与压缩费用分列
 - **成本与模型**：模型/渠道成本、缓存命中、压缩成本和模型策略
 - **可靠性**：工具错误、模型错误、扩展健康与 skill/MCP 使用情况
 - **项目**：OpenCode 项目、本地 Git 仓库只读扫描、计划与合并记录
@@ -34,7 +34,7 @@ OpenCode Pulse 是 OpenCode V2 的本地用量监测插件。它以只读方式�
 {
   "plugins": [
     {
-      "package": "opencode-pulse@0.1.1",
+      "package": "opencode-pulse@0.1.2",
       "options": {
         "webDashboard": true,
         "projectInsights": true
@@ -51,6 +51,14 @@ OpenCode Pulse 是 OpenCode V2 的本地用量监测插件。它以只读方式�
 - 可通过 `GET http://127.0.0.1:4711/api/health` 查看采集状态
 
 > npm 包尚未发布前，可以将 `package` 指向解压目录或克隆的仓库根目录的绝对路径。本地路径方式需要先在包目录执行 `npm ci --ignore-scripts` 安装运行依赖。
+
+从 Release 下载`opencode-pulse-0.1.2.tgz`并解压后，在`package/`中运行`npm install --omit=dev --ignore-scripts`（分发包不含lockfile），再将插件`package`设为该目录的绝对路径。克隆源码仓库时使用`npm ci --ignore-scripts`。升级前备份派生数据，替换安装目录后重新加载OpenCode。
+
+### 指标说明
+
+- 金额为美元记录值（USD），不等于渠道账单；压缩成本占比为压缩 /（助手 + 压缩）。
+- 缓存命中率无输入时显示`—`；比率变化以`+1.4%`等简写显示，计算仍为当前比率减前一窗口比率，不是相对增长率。
+- 模型策略可切全历史或当前窗口；长会话轨迹显示最近600步，汇总与错误列表按窗口全量计算。
 
 ## 从源码本地运行
 

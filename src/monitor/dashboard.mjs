@@ -128,7 +128,7 @@ export function createDashboard({ db, dbFile, sourceDb = OPENCODE_DB, configDir 
     const key = `${range || 'all'}:${revision()}:${configSource}`;
     if (strategyCache.value && strategyCache.key === key && Date.now() - strategyCache.at < 1500) return strategyCache.value;
     const now = Date.now();
-    const value = buildStrategy(db, { now, ...(range ? { since: now - RANGES[range].ms } : {}), configDir });
+    const value = buildStrategy(db, { now, since: range ? now - RANGES[range].ms : 0, configDir });
     strategyCache.at = Date.now();
     strategyCache.value = value;
     strategyCache.key = key;

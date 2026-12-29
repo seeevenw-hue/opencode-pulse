@@ -43,7 +43,7 @@
     <span class="updated" id="updatedAt">—</span>
   </nav>
   <nav class="subtabs" id="subtabs" aria-label="当前入口的二级页面"></nav>
-  <div class="scope-note"><span id="rangeNote" role="status"></span> <button id="strategyWindow" class="ghost" hidden>切到当前窗口</button></div>
+  <div class="scope-note"><span id="rangeNote" role="status"></span> <span>· 金额为美元记录值（USD），非实际账单</span> <button id="strategyWindow" class="ghost" hidden>切到当前窗口</button></div>
 
   <main>
     <div id="errorBanner" class="banner hidden"></div>
@@ -115,6 +115,7 @@
             </div>
           </header>
           <div id="mergeCandidates"></div>
+          <div id="projectFilterNote" role="status"></div>
           <div class="table-wrap project-table-wrap"><table id="projectTable"></table></div>
           <div class="footnote" id="projectScanMeta"></div>
         </article>
@@ -206,11 +207,12 @@
       <article class="card">
         <header class="card-head">
           <div><h2>会话</h2><p>按窗口内会话搜索、翻页；点击查看逐 step 时间线（压缩成本单列）</p></div>
-          <div class="session-actions"><input id="sessionSearch" type="search" placeholder="搜索标题、ID、Agent、模型" aria-label="搜索会话" /><label class="mini-check"><input id="sessionErrors" type="checkbox" /> 仅错误</label><button class="ghost mini" id="sessionSearchBtn">搜索</button></div>
+           <div class="session-actions"><input id="sessionSearch" type="search" maxlength="200" placeholder="搜索标题、ID、Agent、模型" aria-label="搜索会话" /><label class="mini-check"><input id="sessionErrors" type="checkbox" /> 仅错误</label><select id="sessionSort" aria-label="会话全量排序"><option value="cost">成本最高</option><option value="updated">最近活动</option><option value="errors">错误最多</option></select><button class="ghost mini" id="sessionSearchBtn">搜索</button><button class="ghost mini" id="sessionReset">清空筛选</button><button class="ghost mini" id="sessionExport" disabled title="导出当前页，不是全部会话；金额单位USD">导出本页 CSV</button></div>
           <button class="ghost" data-goto="errors">错误分析 →</button>
         </header>
         <div class="table-wrap"><table id="sessionTable"></table></div>
         <div class="pagination" id="sessionPagination"></div>
+        <div class="footnote">成本与步数仅计助手调用，压缩费用另列；模型显示窗口内最近一次执行值。CSV仅导出当前页，金额单位USD。</div>
       </article>
     </section>
 

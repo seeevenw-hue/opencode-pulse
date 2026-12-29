@@ -46,7 +46,7 @@ export function createRuntime(options = {}) {
   };
   const rpc = createPulseRpc({
     overview,
-    strategy: () => buildStrategy(db, { configDir }),
+    strategy: () => buildStrategy(db, { since: 0, configDir }),
     session: (id, range, toolPage, toolPageSize) => sessionDetail(
       db, id, Date.now() - RANGES[parseRange(range)].ms, toolPage, toolPageSize, configDir,
     ),

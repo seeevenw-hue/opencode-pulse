@@ -28,25 +28,35 @@ export function sessionList(db, { since = 0, until = Date.now(), page = 1, pageS
   const needle = String(query || "").trim();
   const sql = `
     SELECT s.id, COALESCE(s.title, '') title, COALESCE(s.agent, '—') agent,
-           COALESCE(s.model, '') model, s.parent_id parent,
-           COUNT(st.id) steps, COALESCE(SUM(st.cost), 0) cost,
-           COALESCE(SUM(st.input), 0) input, COALESCE(SUM(st.cache_read), 0) cache_read,
-           COALESCE(SUM(st.output), 0) output,
-           COALESCE(SUM(CASE WHEN st.finish='error' THEN 1 ELSE 0 END), 0) errors,
+            COALESCE((SELECT COALESCE(sm.provider || '/', '') || sm.model FROM steps sm
+                      WHERE sm.session_id=s.id AND sm.kind='assistant' AND sm.ts >= ? AND sm.ts < ?
+                      AND sm.model IS NOT NULL ORDER BY sm.ts DESC, sm.id DESC LIMIT 1), s.model, '') model, s.parent_id parent,
+            SUM(CASE WHEN st.kind='assistant' THEN 1 ELSE 0 END) steps,
+            COALESCE(SUM(CASE WHEN st.kind='assistant' THEN st.cost ELSE 0 END), 0) cost,
+            COALESCE(SUM(CASE WHEN st.kind='compaction' THEN st.cost ELSE 0 END), 0) compaction_cost,
+            SUM(CASE WHEN st.kind='compaction' THEN 1 ELSE 0 END) compactions,
+            COALESCE(SUM(CASE WHEN st.kind='assistant' THEN st.input ELSE 0 END), 0) input,
+            COALESCE(SUM(CASE WHEN st.kind='assistant' THEN st.cache_read ELSE 0 END), 0) cache_read,
+            COALESCE(SUM(CASE WHEN st.kind='assistant' THEN st.output ELSE 0 END), 0) output,
+            COALESCE(SUM(CASE WHEN st.kind='assistant' AND st.finish='error' THEN 1 ELSE 0 END), 0) errors,
            MAX(st.ts) last
     FROM sessions s LEFT JOIN steps st ON st.session_id=s.id AND st.ts >= ? AND st.ts < ?
     WHERE EXISTS (SELECT 1 FROM steps sx WHERE sx.session_id=s.id AND sx.ts >= ? AND sx.ts < ?)
-      AND (? = '' OR s.id LIKE ? OR s.title LIKE ? OR s.agent LIKE ? OR s.model LIKE ?)
+       AND (? = '' OR instr(lower(s.id), lower(?)) > 0 OR instr(lower(COALESCE(s.title,'')), lower(?)) > 0
+            OR instr(lower(COALESCE(s.agent,'')), lower(?)) > 0 OR instr(lower(COALESCE(s.model,'')), lower(?)) > 0
+            OR EXISTS (SELECT 1 FROM steps sm WHERE sm.session_id=s.id AND sm.kind='assistant'
+                       AND sm.ts >= ? AND sm.ts < ?
+                       AND instr(lower(COALESCE(sm.provider,'') || '/' || COALESCE(sm.model,'')), lower(?)) > 0))
     GROUP BY s.id
     HAVING (? = 0 OR errors > 0)
   `;
-  const args = [since, until, since, until, needle, `%${needle}%`, `%${needle}%`, `%${needle}%`, `%${needle}%`, errorsOnly ? 1 : 0];
+  const args = [since, until, since, until, since, until, needle, needle, needle, needle, needle, since, until, needle, errorsOnly ? 1 : 0];
   const total = db.prepare(`SELECT COUNT(*) total FROM (${sql})`).get(...args).total;
   const pages = Math.max(1, Math.ceil(total / safeSize));
   const current = Math.min(safePage, pages);
   const items = db.prepare(`${sql} ORDER BY ${orderBy} ${direction === "asc" ? "ASC" : "DESC"}, s.id ASC LIMIT ? OFFSET ?`)
     .all(...args, safeSize, (current - 1) * safeSize)
-    .map((row) => ({ ...row, hit: +(row.cache_read / (row.cache_read + row.input || 1) * 100).toFixed(1) }));
+    .map((row) => ({ ...row, hit: row.cache_read + row.input > 0 ? +(row.cache_read / (row.cache_read + row.input) * 100).toFixed(1) : null }));
   return { items, total, page: current, pageSize: safeSize, totalPages: pages, pages, query: needle, errorsOnly: !!errorsOnly, error: !!errorsOnly, sort, direction };
 }
 
@@ -116,12 +126,15 @@ export function sessionDetail(db, id, since = 0, toolPage = 1, toolPageSize = 10
   `).get(id, since);
   const project = session.project_id ? canonicalProject(db, session.project_id) : null;
   const lastStep = steps.at(-1);
-  const lastTool = tools[0];
+  const lastTool = db.prepare("SELECT MAX(ts) ts FROM tool_calls WHERE session_id=? AND ts >= ?").get(id, since);
+  const errorSteps = db.prepare("SELECT id,ts,error_type,error_msg FROM steps WHERE session_id=? AND ts >= ? AND finish='error' ORDER BY ts DESC,id DESC").all(id, since);
   const age = Date.now() - Math.max(session.updated_at || 0, lastStep?.ts || 0, lastTool?.ts || 0);
-  const state = lastStep?.finish === "error" ? "error"
-    : session.time_suspended ? "suspended"
-    : session.time_busy ? (session.time_idle ? "completed" : "running")
+  const busy = session.time_busy || 0, idle = session.time_idle || 0;
+  const state = session.time_suspended > Math.max(busy, idle) ? "suspended"
+    : busy > idle ? "running"
+    : lastStep?.finish === "error" ? "error"
+    : idle || lastStep?.finish === "stop" ? "completed"
     : age > 10 * 60 * 1000 ? "stale"
     : "completed";
-  return { session, project, steps, tools, capabilities, pluginTools, extensions, toolCount, toolPage: currentToolPage, toolPageSize, toolPages, children, totals, routes, state: { value: state, age_ms: Math.max(0, age), last_step: lastStep ? { ts: lastStep.ts, finish: lastStep.finish, duration_ms: lastStep.duration_ms } : null }, since };
+  return { session, project, steps, stepCount: totals.steps, stepsTruncated: totals.steps > steps.length, errorSteps, tools, capabilities, pluginTools, extensions, toolCount, toolPage: currentToolPage, toolPageSize, toolPages, children, totals, routes, state: { value: state, age_ms: Math.max(0, age), last_step: lastStep ? { ts: lastStep.ts, finish: lastStep.finish, duration_ms: lastStep.duration_ms } : null }, since };
 }

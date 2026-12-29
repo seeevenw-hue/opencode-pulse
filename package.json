@@ -1,6 +1,6 @@
 {
   "name": "opencode-pulse",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local usage, cost, cache, and diagnostics dashboard for OpenCode",
   "license": "MIT",
   "homepage": "https://github.com/seeevenw-hue/opencode-pulse#readme",

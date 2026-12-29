@@ -1,6 +1,6 @@
 id = "opencode-pulse"
 name = "OpenCode Pulse"
-version = "0.1.1"
+version = "0.1.2"
 contract = "1.23"
 entry = "panel.js"
 description = "Local usage monitoring and capability diagnostics for OpenCode."

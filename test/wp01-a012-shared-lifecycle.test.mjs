@@ -60,8 +60,8 @@ try {
     rpc: { register: async (_definition, handlers) => { report = await handlers.diagnosticsReport(); return { dispose() {} }; } },
   });
   if (mode === "owner") {
-    fs.writeFileSync(path.join(dir, "owner-ready"), String(process.pid));
     process.on("SIGTERM", async () => { await cleanup(); process.exit(0); });
+    fs.writeFileSync(path.join(dir, "owner-ready"), String(process.pid));
     setInterval(() => {}, 60000);
   } else {
     process.stdout.write(JSON.stringify({ report, files: fs.readdirSync(dir).sort() }) + "\\n");
@@ -159,7 +159,8 @@ test("A01.2 shared listener cleanup, lock safety, timers, and rebind", async () 
     for (let i = 0; i < 120 && !fs.existsSync(path.join(ownerDir, "owner-ready")); i++) await sleep(25);
     assert.equal(fs.existsSync(path.join(ownerDir, "owner-ready")), true);
     process.kill(recovered.pid, "SIGTERM");
-    await new Promise((resolve) => recovered.once("close", resolve));
+    const recoveredCode = await new Promise((resolve) => recovered.once("close", resolve));
+    assert.equal(recoveredCode, 0, "就绪信号必须在优雅退出处理器安装后发出");
     assert.equal(fs.existsSync(childLock), false);
     fs.rmSync(ownerDir, { recursive: true, force: true });
   } finally {

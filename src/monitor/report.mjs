@@ -90,7 +90,7 @@ function totals(db, since, until) {
   `).get(since, until);
   const promptRow = db.prepare("SELECT COUNT(*) c FROM prompts WHERE ts >= ? AND ts < ?").get(since, until);
   const toolRow = db.prepare("SELECT COUNT(*) calls, COALESCE(SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),0) errors FROM tool_calls WHERE ts >= ? AND ts < ?").get(since, until);
-  const hit = pct(row.cache_read, row.cache_read + row.input);
+  const hit = row.cache_read + row.input > 0 ? pct(row.cache_read, row.cache_read + row.input) : null;
   return {
     steps: row.steps,
     cost: row.cost,
@@ -599,14 +599,14 @@ export function analyze(db, now = Date.now(), opts = {}) {
     }
   }
 
-  if (k.cost > 0 && pct(o.compactions.cost, k.cost) > 2.5) {
+  if (pct(o.compactions.cost, k.cost + o.compactions.cost) > 2.5) {
     const c7 = db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(cost),0) cost FROM steps WHERE ts >= ? AND ts < ? AND kind='compaction'`).get(nowSince7d, now);
-    const c7Share = pct(c7.cost, recentTotals.cost);
+    const c7Share = pct(c7.cost, recentTotals.cost + c7.cost);
     out.push(finding({
       id: "R4",
       severity: "medium",
       title: "上下文压缩的频次与成本",
-      summary: `30 天内压缩 ${o.compactions.c} 次，成本 $${o.compactions.cost.toFixed(2)}（占 ${pct(o.compactions.cost, k.cost).toFixed(1)}%），压缩调用缓存命中 ${o.compactions.hit}%。`,
+      summary: `30 天内压缩 ${o.compactions.c} 次，成本 $${o.compactions.cost.toFixed(2)}（占助手与压缩合计成本 ${pct(o.compactions.cost, k.cost + o.compactions.cost).toFixed(1)}%），压缩调用缓存命中 ${o.compactions.hit}%。`,
       evidence: [
         { label: "压缩次数", value: String(o.compactions.c) },
         { label: "压缩成本", value: `$${o.compactions.cost.toFixed(2)}` },
