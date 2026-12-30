@@ -739,7 +739,8 @@ function percentile(sorted, p) {
   return sorted[idx];
 }
 
-export function projectDetail(db, id, { since, now, bucket = "day", rangeKey = "30d" }) {
+export function projectDetail(db, id, { since, now, bucket = "day", rangeKey = "30d", pageSize = 10, sessionPage = 1, iterationPage = 1 }) {
+  const limit = Math.max(1, Math.min(100, Math.trunc(Number(pageSize)) || 10));
   const idx = mergeIndex(db);
   const canonicalId = idx.canonicalOf(id);
   const p = idx.byId.get(canonicalId);
@@ -807,6 +808,9 @@ export function projectDetail(db, id, { since, now, bucket = "day", rangeKey = "
     };
   }).sort((a, b) => b.calls - a.calls);
 
+  const sessionsTotal = win.sessions || 0;
+  const sessionPages = Math.max(1, Math.ceil(sessionsTotal / limit));
+  const sessionCurrent = Math.min(Math.max(1, Math.trunc(Number(sessionPage)) || 1), sessionPages);
   const sessions = db.prepare(`
     SELECT st.session_id id, COALESCE(s.title,'') title, COALESCE(s.agent,'—') agent, s.parent_id parent,
            COALESCE((SELECT st2.provider || '/' || st2.model FROM steps st2
@@ -818,20 +822,22 @@ export function projectDetail(db, id, { since, now, bucket = "day", rangeKey = "
            MAX(st.ts) last
     FROM steps st JOIN sessions s ON s.id=st.session_id
     WHERE st.kind='assistant' AND st.ts>=? AND st.ts<? AND s.project_id IN (${ph})
-    GROUP BY st.session_id ORDER BY cost DESC LIMIT 40
-  `).all(since, now, ...memberIds).map((r) => ({
+    GROUP BY st.session_id ORDER BY cost DESC LIMIT ? OFFSET ?
+  `).all(since, now, ...memberIds, limit, (sessionCurrent - 1) * limit).map((r) => ({
     ...r, hit: +pct(r.cache_read, r.cache_read + r.input).toFixed(1),
   }));
 
+  const iterationsTotal = db.prepare(`
+    SELECT COUNT(DISTINCT hash) c FROM project_iterations WHERE project_id IN (${ph})
+  `).get(...memberIds).c;
+  const iterationPages = Math.max(1, Math.ceil(iterationsTotal / limit));
+  const iterationCurrent = Math.min(Math.max(1, Math.trunc(Number(iterationPage)) || 1), iterationPages);
   const iterations = db.prepare(`
     SELECT hash, MAX(ts) ts, MAX(author) author, MAX(subject) subject, MAX(files) files,
            MAX(insertions) insertions, MAX(deletions) deletions, MAX(recorded_at) recorded_at
     FROM project_iterations WHERE project_id IN (${ph})
-    GROUP BY hash ORDER BY ts DESC LIMIT 40
-  `).all(...memberIds);
-  const iterationsTotal = db.prepare(`
-    SELECT COUNT(DISTINCT hash) c FROM project_iterations WHERE project_id IN (${ph})
-  `).get(...memberIds).c;
+    GROUP BY hash ORDER BY ts DESC LIMIT ? OFFSET ?
+  `).all(...memberIds, limit, (iterationCurrent - 1) * limit);
 
   const plans = listPlans(db, memberIds);
 
@@ -896,7 +902,9 @@ export function projectDetail(db, id, { since, now, bucket = "day", rangeKey = "
       compactions: comp.c, compaction_cost: comp.cost,
     },
     lifetime: life,
-    models, tools, sessions, iterations, iterations_total: iterationsTotal,
+    models, tools, sessions, iterations,
+    sessions_total: sessionsTotal, session_page: sessionCurrent, session_pages: sessionPages, session_page_size: limit,
+    iterations_total: iterationsTotal, iteration_page: iterationCurrent, iteration_pages: iterationPages, iteration_page_size: limit,
     plans, assessment, trend,
   };
 }

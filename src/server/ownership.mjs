@@ -1,13 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveDataPaths } from "../adapters/paths.mjs";
 
 const localHosts = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
-const registries = new Map();
-const ports = new Map();
+// OpenCode may evaluate the plugin entry once per location; keep ownership state on the
+// process global so every evaluated copy shares one runtime, listener, and lock reference.
+const registryKey = Symbol.for("opencode-pulse.ownership.registry");
+const shared = globalThis[registryKey] ||= { registries: new Map(), ports: new Map() };
+const { registries, ports } = shared;
 
 function keyFor(options) {
-  const dbFile = path.resolve(options.dbFile || path.join(options.dataDir || process.env.PULSE_DATA_DIR || ".", "usage.db"));
-  const sourceDb = path.resolve(options.sourceDb || "opencode.db");
+  const { dbFile, sourceDb } = resolveDataPaths(options);
   return { key: `${dbFile}\0${sourceDb}`, dbFile, sourceDb };
 }
 

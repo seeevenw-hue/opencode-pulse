@@ -8,7 +8,7 @@ OpenCode Pulse 是 OpenCode V2 的本地用量监测插件。它以只读方式�
 - 不保存 prompt 正文、工具入参/出参正文或 API key
 - 派生数据默认只写入本机用户数据目录
 
-> 发布状态：源码与安装包通过 [GitHub Releases](https://github.com/seeevenw-hue/opencode-pulse/releases) 分发，当前版本 `0.1.2`；尚未发布到 npm。许可证为 MIT，详见 [LICENSE](LICENSE)。
+> 发布状态：源码与安装包通过 [GitHub Releases](https://github.com/seeevenw-hue/opencode-pulse/releases) 分发，当前版本 `0.1.3`；尚未发布到 npm。许可证为 MIT，详见 [LICENSE](LICENSE)。
 
 ## 环境要求
 
@@ -34,7 +34,7 @@ OpenCode Pulse 是 OpenCode V2 的本地用量监测插件。它以只读方式�
 {
   "plugins": [
     {
-      "package": "opencode-pulse@0.1.2",
+      "package": "opencode-pulse@0.1.3",
       "options": {
         "webDashboard": true,
         "projectInsights": true
@@ -52,7 +52,7 @@ OpenCode Pulse 是 OpenCode V2 的本地用量监测插件。它以只读方式�
 
 > npm 包尚未发布前，可以将 `package` 指向解压目录或克隆的仓库根目录的绝对路径。本地路径方式需要先在包目录执行 `npm ci --ignore-scripts` 安装运行依赖。
 
-从 Release 下载`opencode-pulse-0.1.2.tgz`并解压后，在`package/`中运行`npm install --omit=dev --ignore-scripts`（分发包不含lockfile），再将插件`package`设为该目录的绝对路径。克隆源码仓库时使用`npm ci --ignore-scripts`。升级前备份派生数据，替换安装目录后重新加载OpenCode。
+从 Release 下载`opencode-pulse-0.1.3.tgz`并解压后，在`package/`中运行`npm install --omit=dev --ignore-scripts`（分发包不含lockfile），再将插件`package`设为该目录的绝对路径。克隆源码仓库时使用`npm ci --ignore-scripts`。升级前备份派生数据，替换安装目录后重新加载OpenCode。
 
 ### 指标说明
 

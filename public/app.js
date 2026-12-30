@@ -1,6 +1,8 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+const PROJECT_PAGES_DEFAULT = { assessment: 1, repo: 1, plans: 1, checklist: 1, iterations: 1, sessions: 1, models: 1, tools: 1 };
+
 const state = {
   range: localStorage.getItem("pulse.range") || "7d",
   tab: "overview",
@@ -25,6 +27,9 @@ const state = {
   drawerTrigger: null,
   currentProject: null,
   project: null,
+  projectTab: "assessment",
+  projectPages: { ...PROJECT_PAGES_DEFAULT },
+  projectRequest: 0,
   projectEditId: null,
   projectFilter: null,
   strategy: null,
@@ -857,6 +862,8 @@ async function loadConfigDoc() {
 async function openProject(id) {
   state.currentProject = id;
   state.projectEditId = null;
+  state.projectTab = "assessment";
+  state.projectPages = { ...PROJECT_PAGES_DEFAULT };
   $$("#projectTable tr[data-project]").forEach((tr) => tr.classList.toggle("selected", tr.dataset.project === id));
   $("#projectDetail").innerHTML = `<article class="card"><div class="empty">读取项目数据…</div></article>`;
   await refreshProject(true);
@@ -865,11 +872,13 @@ async function openProject(id) {
 async function refreshProject(scrollToTop = false) {
   const id = state.currentProject;
   if (!id) return;
+  const request = ++state.projectRequest;
+  const pages = state.projectPages;
   try {
-    const r = await fetch(`/api/project/${encodeURIComponent(id)}?range=${state.range}`, { cache: "no-store" });
+    const r = await fetch(`/api/project/${encodeURIComponent(id)}?range=${state.range}&pageSize=10&sessionPage=${pages.sessions || 1}&iterationPage=${pages.iterations || 1}`, { cache: "no-store" });
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    if (state.currentProject !== id) return;
+    if (request !== state.projectRequest || state.currentProject !== id) return;
     state.project = d;
     if (d.project?.id && d.project.id !== state.currentProject) {
       state.currentProject = d.project.id;
@@ -881,7 +890,7 @@ async function refreshProject(scrollToTop = false) {
       if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   } catch (err) {
-    if (state.currentProject !== id) return;
+    if (request !== state.projectRequest || state.currentProject !== id) return;
     $("#projectDetail").innerHTML = `<article class="card"><div class="empty">项目加载失败：${esc(err.message)}</div></article>`;
   }
 }
@@ -911,14 +920,65 @@ function renderProjectDetail(d) {
     </div>` : "";
   const st = projectStatus(p);
   const editing = state.projectEditId ? d.plans.find((x) => String(x.id) === String(state.projectEditId)) : null;
-  const dimBars = a.dimensions.map((x) => `
+  const pageSize = 10;
+  const page = (key, rows) => {
+    const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+    const current = Math.min(Math.max(1, state.projectPages[key] || 1), pages);
+    state.projectPages[key] = current;
+    return { rows: rows.slice((current - 1) * pageSize, current * pageSize), pages, current, total: rows.length };
+  };
+  const pager = (key, info) => {
+    const size = info.size || pageSize;
+    return info.pages > 1
+      ? `<div class="pagination drawer-pagination"><button type="button" class="ghost mini" data-project-page="${key}:${info.current - 1}" ${info.current <= 1 ? "disabled" : ""}>← 上一页</button><span>第 ${info.current} / ${info.pages} 页 · 每页 ${size} 条</span><button type="button" class="ghost mini" data-project-page="${key}:${info.current + 1}" ${info.current >= info.pages ? "disabled" : ""}>下一页 →</button></div>`
+      : `<div class="drawer-pagination-note">共 ${int(info.total)} 条 · 每页 ${size} 条</div>`;
+  };
+  const dimPage = page("assessment", a.dimensions || []);
+  const plansPage = page("plans", d.plans || []);
+  const checklistAll = p.checklist_open || [];
+  const checkPage = page("checklist", checklistAll);
+  const localIter = page("iterations", d.iterations || []);
+  const localSess = page("sessions", d.sessions || []);
+  const serverIterPaged = d.iteration_pages != null && d.iteration_page != null;
+  const serverSessPaged = d.session_pages != null && d.session_page != null;
+  const iterPage = serverIterPaged ? {
+    rows: d.iterations || [],
+    pages: d.iteration_pages,
+    current: d.iteration_page,
+    size: d.iteration_page_size || pageSize,
+    total: d.iterations_total ?? (d.iterations || []).length,
+  } : {
+    rows: localIter.rows,
+    pages: localIter.pages,
+    current: localIter.current,
+    size: pageSize,
+    total: d.iterations_total ?? (d.iterations || []).length,
+  };
+  const sessPage = serverSessPaged ? {
+    rows: d.sessions || [],
+    pages: d.session_pages,
+    current: d.session_page,
+    size: d.session_page_size || pageSize,
+    total: d.sessions_total ?? d.window?.sessions ?? (d.sessions || []).length,
+  } : {
+    rows: localSess.rows,
+    pages: localSess.pages,
+    current: localSess.current,
+    size: pageSize,
+    total: d.window?.sessions ?? (d.sessions || []).length,
+  };
+  if (serverIterPaged) state.projectPages.iterations = iterPage.current;
+  if (serverSessPaged) state.projectPages.sessions = sessPage.current;
+  const modelPage = page("models", d.models || []);
+  const toolPageInfo = page("tools", d.tools || []);
+  const dimBars = dimPage.rows.map((x) => `
     <div class="dim-row">
       <div class="dim-top"><span>${esc(x.label)}</span><span class="mono">${x.score == null ? "—" : x.score + "%"}</span></div>
       <div class="dim-track"><i class="${completionCls(x.score)}" style="width:${x.score == null ? 0 : Math.max(2, x.score)}%"></i></div>
       <div class="dim-detail dim">${esc(x.detail)}</div>
     </div>`).join("");
 
-  const plansHtml = d.plans.map((pl) => `
+  const plansHtml = plansPage.rows.map((pl) => `
     <div class="plan-row ${esc(pl.status)}">
       <select class="plan-status" data-plan-status="${pl.id}" aria-label="计划状态">
         ${Object.entries(PLAN_STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${pl.status === k ? "selected" : ""}>${v}</option>`).join("")}
@@ -933,14 +993,14 @@ function renderProjectDetail(d) {
       <button class="ghost mini" data-del-plan="${pl.id}">删除</button>
     </div>`).join("") || `<div class="empty">暂无后续计划。可在上方添加，或点选下方文档待办快速填入。</div>`;
 
-  const checklistHtml = (p.checklist_open || []).map((x) => `
+  const checklistHtml = checkPage.rows.map((x) => `
     <div class="check-item">
       <span class="check-text">${esc(x.text)}</span>
       <span class="mono dim check-file">${esc(x.file)}</span>
       <button class="ghost mini" data-add-plan="${esc(x.text)}" data-add-plan-note="${esc(x.file)}">→ 计划</button>
     </div>`).join("");
 
-  const repoGrid = [
+  const repoItems = [
     ["分支", `<span class="mono">${esc(p.branch || "—")}</span>`],
     ["HEAD", `<span class="mono">${p.head_hash ? esc(p.head_hash.slice(0, 8)) : "—"}</span>`],
     ["最近提交", `${p.head_subject ? esc(p.head_subject) : "—"}<small class="dim mono">${p.head_time ? " " + dateShort(p.head_time) : ""}</small>`],
@@ -949,16 +1009,18 @@ function renderProjectDetail(d) {
     ["跟踪文件", `<span class="mono">${int(p.tracked_files)} 个 · 源 ${int(p.source_files)} · 测试 ${int(p.test_files)} · 文档 ${int(p.doc_files)}</span>`],
     ["文档信号", `<span class="mono">${p.has_readme ? "README" : "无 README"} · ${p.has_agents ? "AGENTS.md" : "无 AGENTS.md"} · 清单 ${int(p.checklist_done)}/${int(p.checklist_total)}</span>`],
     ["目录", `<span class="mono" style="word-break:break-all">${esc(p.worktree)}</span>`],
-  ].map(([k, v]) => `<div class="repo-kv"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("");
+  ];
+  const repoPage = page("repo", repoItems);
+  const repoGrid = repoPage.rows.map(([k, v]) => `<div class="repo-kv"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("");
 
-  const iterationRows = d.iterations.slice(0, 20).map((it) => `
+  const iterationRows = iterPage.rows.map((it) => `
     <div class="iter-row">
       <span class="mono iter-date">${dateShort(it.ts)}</span>
       <span class="mono iter-hash">${esc(String(it.hash || "").slice(0, 7))}</span>
       <span class="iter-subject">${esc(it.subject || "")}<small class="dim mono">${esc(it.author || "")} · ${it.files} files · +${it.insertions} / -${it.deletions}</small></span>
     </div>`).join("") || `<div class="empty">${p.is_git ? "暂无提交记录" : "非 Git 项目，暂无提交迭代"}</div>`;
 
-  const sessionRows = d.sessions.map((s) => `
+  const sessionRows = sessPage.rows.map((s) => `
     <tr data-session="${esc(s.id)}" style="cursor:pointer">
       <td><div style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title || s.id)}</div><div class="dim mono" style="font-size:10px">${esc(s.id.slice(0, 22))}${s.parent ? " · sub" : ""}</div></td>
       <td><span class="pill ${s.parent ? "sub" : "main"}">${esc(s.agent)}</span></td>
@@ -970,7 +1032,7 @@ function renderProjectDetail(d) {
       <td class="num dim">${dateShort(s.last)}</td>
     </tr>`).join("") || `<tr><td colspan="8"><div class="empty">窗口内没有会话</div></td></tr>`;
 
-  const modelRows = d.models.map((m) => `
+  const modelRows = modelPage.rows.map((m) => `
     <tr>
       <td><span class="mono">${esc(shortModel(m.model))}</span> <span class="dim">${esc(m.provider)}${m.variant ? " · " + esc(m.variant) : ""}${m.is_sub ? " · sub" : ""}</span>${m.base_url ? `<div class="mono base-url">${esc(m.base_url)}</div>` : ""}</td>
       <td class="num">${int(m.steps)}</td>
@@ -980,7 +1042,7 @@ function renderProjectDetail(d) {
       <td class="num">${m.errors}</td>
     </tr>`).join("") || `<tr><td colspan="6"><div class="empty">窗口内没有模型调用</div></td></tr>`;
 
-  const toolRows = d.tools.map((t) => `
+  const toolRows = toolPageInfo.rows.map((t) => `
     <tr>
       <td class="mono">${esc(t.tool)}</td>
       <td class="num">${int(t.calls)}</td>
@@ -989,8 +1051,25 @@ function renderProjectDetail(d) {
       <td class="num">${dur(t.p95)}</td>
     </tr>`).join("") || `<tr><td colspan="5"><div class="empty">窗口内没有工具调用</div></td></tr>`;
 
+  const sessionsTotal = sessPage.total;
+  const tabs = [
+    ["assessment", "完成度"],
+    ["repo", "仓库"],
+    ["plans", "计划"],
+    ["iterations", "迭代"],
+    ["sessions", "会话"],
+    ["models", "模型渠道"],
+    ["tools", "工具"],
+  ];
+  if (!tabs.some(([key]) => key === state.projectTab)) state.projectTab = "assessment";
+  const tabsHtml = `<div class="drawer-tabs project-tabs" role="tablist" aria-label="项目详情模块">${tabs.map(([key, label]) => {
+    const active = state.projectTab === key;
+    return `<button type="button" class="ghost mini ${active ? "active" : ""}" id="project-tab-${key}" data-project-tab="${key}" role="tab" aria-selected="${active}" aria-controls="project-panel-${key}" tabindex="${active ? "0" : "-1"}">${label}</button>`;
+  }).join("")}</div>`;
+  const panel = (key, content) => `<section class="drawer-tab-panel project-tab-panel ${state.projectTab === key ? "active" : ""}" id="project-panel-${key}" data-project-panel="${key}" role="tabpanel" aria-labelledby="project-tab-${key}">${content}</section>`;
+
   $("#projectDetail").innerHTML = `
-    <article class="card">
+    <article class="card project-card">
       <div class="project-head">
         <div style="min-width:0">
           <div class="project-title-row">
@@ -1029,80 +1108,93 @@ function renderProjectDetail(d) {
         <div class="project-spark-label"><span>窗口成本走势</span><span class="mono dim">${money(w.cost)} total · 峰值 ${tok(Math.max(...d.trend.cost, 0))}</span></div>
         ${sparkline(d.trend.cost, COLORS.accent, 420, 46)}
       </div>
-    </article>
-
-    <article class="card">
-      <header class="card-head">
-        <div><h2>多维度完成度信号</h2><p>${esc(a.note)}</p></div>
-        <span class="target">${esc(a.level)} · ${a.score == null ? "—" : a.score + "/100"}</span>
-      </header>
-      <div class="dim-grid">${dimBars}</div>
-    </article>
-
-    <article class="card">
-      <header class="card-head">
-        <div><h2>仓库现状</h2><p>只读 Git 扫描快照 · ${p.scanned_at ? dateFull(p.scanned_at) : "尚未扫描"}</p></div>
-      </header>
-      <div class="repo-grid">${repoGrid}</div>
-      ${p.repo_error ? `<div class="repo-warn">${esc(p.repo_error)}</div>` : ""}
-    </article>
-
-    <article class="card">
-      <header class="card-head">
-        <div><h2>后续计划</h2><p>规划并记录后续迭代；已完成项会计入完成度信号</p></div>
-        <span class="target">${d.plans.filter((x) => x.status === "done").length}/${d.plans.length} 已完成</span>
-      </header>
-      <form id="planForm" class="plan-form">
-        <div class="plan-form-row">
-          <input id="planTitle" type="text" maxlength="200" placeholder="计划标题（必填）" value="${esc(editing?.title || "")}" />
-          <select id="planPriority" aria-label="优先级">
-            ${["P0", "P1", "P2"].map((x) => `<option value="${x}" ${(editing?.priority || "P2") === x ? "selected" : ""}>${x}</option>`).join("")}
-          </select>
-          <input id="planDue" type="date" aria-label="截止日期" value="${esc(editing?.due_date || "")}" />
-        </div>
-        <div class="plan-form-row">
-          <input id="planNote" type="text" maxlength="2000" placeholder="备注（可选）" value="${esc(editing?.note || "")}" />
-          <button type="submit" class="ghost" id="planSubmit">${editing ? "保存修改" : "添加计划"}</button>
-          <button type="button" class="ghost ${editing ? "" : "hidden"}" id="planCancel">取消</button>
-        </div>
-      </form>
-      <div class="plan-list">${plansHtml}</div>
-      ${checklistHtml ? `<h3 class="sub-head">文档中的未勾选待办 · ${(p.checklist_open || []).length}</h3><div class="check-list">${checklistHtml}</div>` : ""}
-    </article>
-
-    <article class="card">
-      <header class="card-head">
-        <div><h2>迭代记录</h2><p>仓库提交历史快照（每次扫描保留最近 200 条）</p></div>
-        <span class="target">${int(d.iterations_total)} 条</span>
-      </header>
-      <div class="iter-list">${iterationRows}</div>
-    </article>
-
-    <article class="card">
-      <header class="card-head">
-        <div><h2>会话</h2><p>窗口内按成本排序，点击打开会话详情</p></div>
-        <span class="target">${d.sessions.length} 条</span>
-      </header>
-      <div class="table-wrap"><table>
-        <thead><tr><th>会话</th><th>Agent</th><th>模型</th><th class="num">成本</th><th class="num">步数</th><th class="num">命中</th><th class="num">错误</th><th class="num">最近</th></tr></thead>
-        <tbody>${sessionRows}</tbody>
-      </table></div>
-    </article>
-
-    <article class="card">
-      <header class="card-head"><div><h2>模型与渠道</h2><p>窗口内该项目的 provider / Base URL 对照</p></div></header>
-      <div class="table-wrap"><table>
-        <thead><tr><th>渠道 / 模型</th><th class="num">步数</th><th class="num">成本</th><th class="num">命中</th><th class="num">fresh/步</th><th class="num">错误</th></tr></thead>
-        <tbody>${modelRows}</tbody>
-      </table></div>
-    </article>
-
-    <article class="card">
-      <header class="card-head"><div><h2>工具</h2><p>窗口内调用量、错误率与耗时</p></div></header>
-      <div class="table-wrap"><table>
-        <thead><tr><th>工具</th><th class="num">调用</th><th class="num">错误</th><th class="num">P50</th><th class="num">P95</th></tr></thead>
-        <tbody>${toolRows}</tbody>
-      </table></div>
+      ${tabsHtml}
+      <div class="drawer-tab-content">
+        ${panel("assessment", `
+          <header class="card-head">
+            <div><h2>多维度完成度信号</h2><p>${esc(a.note)}</p></div>
+            <span class="target">${esc(a.level)} · ${a.score == null ? "—" : a.score + "/100"}</span>
+          </header>
+          <div class="drawer-section-count">完成度信号 · 共 ${int(dimPage.total)} 项</div>
+          ${dimBars ? `<div class="dim-grid">${dimBars}</div>` : `<div class="empty">暂无完成度信号</div>`}
+          ${pager("assessment", dimPage)}
+        `)}
+        ${panel("repo", `
+          <header class="card-head">
+            <div><h2>仓库现状</h2><p>只读 Git 扫描快照 · ${p.scanned_at ? dateFull(p.scanned_at) : "尚未扫描"}</p></div>
+          </header>
+          <div class="drawer-section-count">仓库字段 · 共 ${int(repoPage.total)} 项</div>
+          ${repoGrid ? `<div class="repo-grid">${repoGrid}</div>` : `<div class="empty">暂无仓库字段</div>`}
+          ${p.repo_error ? `<div class="repo-warn">${esc(p.repo_error)}</div>` : ""}
+          ${pager("repo", repoPage)}
+        `)}
+        ${panel("plans", `
+          <header class="card-head">
+            <div><h2>后续计划</h2><p>规划并记录后续迭代；已完成项会计入完成度信号</p></div>
+            <span class="target">${d.plans.filter((x) => x.status === "done").length}/${d.plans.length} 已完成</span>
+          </header>
+          <form id="planForm" class="plan-form">
+            <div class="plan-form-row">
+              <input id="planTitle" type="text" maxlength="200" placeholder="计划标题（必填）" value="${esc(editing?.title || "")}" />
+              <select id="planPriority" aria-label="优先级">
+                ${["P0", "P1", "P2"].map((x) => `<option value="${x}" ${(editing?.priority || "P2") === x ? "selected" : ""}>${x}</option>`).join("")}
+              </select>
+              <input id="planDue" type="date" aria-label="截止日期" value="${esc(editing?.due_date || "")}" />
+            </div>
+            <div class="plan-form-row">
+              <input id="planNote" type="text" maxlength="2000" placeholder="备注（可选）" value="${esc(editing?.note || "")}" />
+              <button type="submit" class="ghost" id="planSubmit">${editing ? "保存修改" : "添加计划"}</button>
+              <button type="button" class="ghost ${editing ? "" : "hidden"}" id="planCancel">取消</button>
+            </div>
+          </form>
+          <div class="drawer-section-count">后续计划 · 共 ${int(plansPage.total)} 条</div>
+          <div class="plan-list">${plansHtml}</div>
+          ${pager("plans", plansPage)}
+          ${checklistAll.length ? `<h3 class="sub-head">文档中的未勾选待办 · ${checklistAll.length}</h3>
+          <div class="drawer-section-count">文档待办 · 共 ${int(checkPage.total)} 条</div>
+          <div class="check-list">${checklistHtml}</div>
+          ${pager("checklist", checkPage)}` : ""}
+        `)}
+        ${panel("iterations", `
+          <header class="card-head">
+            <div><h2>迭代记录</h2><p>仓库提交历史快照（每次扫描保留最近 200 条）</p></div>
+            <span class="target">${int(d.iterations_total)} 条</span>
+          </header>
+          <div class="drawer-section-count">迭代记录 · 共 ${int(d.iterations_total)} 条${serverIterPaged || (d.iterations || []).length >= (d.iterations_total || 0) ? "" : ` · 当前加载最近 ${int((d.iterations || []).length)} 条`}</div>
+          <div class="iter-list">${iterationRows}</div>
+          ${pager("iterations", iterPage)}
+        `)}
+        ${panel("sessions", `
+          <header class="card-head">
+            <div><h2>会话</h2><p>窗口内按成本排序，点击打开会话详情</p></div>
+            <span class="target">${int(sessionsTotal)} 条</span>
+          </header>
+          <div class="drawer-section-count">会话 · 共 ${int(sessionsTotal)} 条${serverSessPaged || (d.sessions || []).length >= sessionsTotal ? "" : ` · 当前加载成本前 ${int((d.sessions || []).length)} 条`}</div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>会话</th><th>Agent</th><th>模型</th><th class="num">成本</th><th class="num">步数</th><th class="num">命中</th><th class="num">错误</th><th class="num">最近</th></tr></thead>
+            <tbody>${sessionRows}</tbody>
+          </table></div>
+          ${pager("sessions", sessPage)}
+        `)}
+        ${panel("models", `
+          <header class="card-head"><div><h2>模型与渠道</h2><p>窗口内该项目的 provider / Base URL 对照</p></div></header>
+          <div class="drawer-section-count">模型渠道 · 共 ${int(modelPage.total)} 条</div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>渠道 / 模型</th><th class="num">步数</th><th class="num">成本</th><th class="num">命中</th><th class="num">fresh/步</th><th class="num">错误</th></tr></thead>
+            <tbody>${modelRows}</tbody>
+          </table></div>
+          ${pager("models", modelPage)}
+        `)}
+        ${panel("tools", `
+          <header class="card-head"><div><h2>工具</h2><p>窗口内调用量、错误率与耗时</p></div></header>
+          <div class="drawer-section-count">工具 · 共 ${int(toolPageInfo.total)} 条</div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>工具</th><th class="num">调用</th><th class="num">错误</th><th class="num">P50</th><th class="num">P95</th></tr></thead>
+            <tbody>${toolRows}</tbody>
+          </table></div>
+          ${pager("tools", toolPageInfo)}
+        `)}
+      </div>
     </article>`;
   renderProjectScanMeta(d.scan);
 }
@@ -1190,8 +1282,30 @@ $("#scanProjectsBtn").addEventListener("click", async () => {
   }
 });
 
+function activateProjectTab(key) {
+  if (!$(`#project-panel-${key}`)) return;
+  state.projectTab = key;
+  $$("#projectDetail [data-project-tab]").forEach((btn) => {
+    const active = btn.dataset.projectTab === key;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+    btn.tabIndex = active ? 0 : -1;
+  });
+  $$("#projectDetail [data-project-panel]").forEach((panel) => panel.classList.toggle("active", panel.dataset.projectPanel === key));
+}
+
 $("#projectDetail").addEventListener("click", async (e) => {
   const el = e.target;
+  const projectTabBtn = el.closest("[data-project-tab]");
+  if (projectTabBtn) { activateProjectTab(projectTabBtn.dataset.projectTab); return; }
+  const projectPageBtn = el.closest("[data-project-page]");
+  if (projectPageBtn && !projectPageBtn.disabled) {
+    const [key, page] = projectPageBtn.dataset.projectPage.split(":");
+    state.projectPages[key] = Number(page);
+    if (key === "sessions" || key === "iterations") refreshProject();
+    else if (state.project) renderProjectDetail(state.project);
+    return;
+  }
   if (el.closest("#refreshProjectBtn")) { refreshProject(); return; }
   if (el.closest("#planCancel")) { resetPlanForm(); return; }
   const unmergeBtn = el.closest("[data-unmerge-project]");
@@ -1813,6 +1927,7 @@ $$(".range button").forEach((b) => b.addEventListener("click", () => {
   if (b.disabled) return;
   state.range = b.dataset.range;
   state.sessionPage = 1;
+  state.projectPages = { ...PROJECT_PAGES_DEFAULT };
   ++state.sessionRequest;
   localStorage.setItem("pulse.range", state.range);
   $$(".range button").forEach((x) => x.classList.toggle("active", x === b));
@@ -1825,10 +1940,10 @@ $$(".range button").forEach((b) => b.addEventListener("click", () => {
 
 const navigation = {
   overview: [["overview", "使用概况"], ["insights", "优化洞察"]],
+  projects: [["projects", "项目与仓库"]],
   sessions: [["sessions", "会话查询"]],
   cost: [["cost", "成本与模型"], ["strategy", "模型策略 · 全历史"]],
   reliability: [["tools", "工具可靠性"], ["errors", "错误与建议"], ["extensions", "扩展健康"]],
-  projects: [["projects", "项目与仓库"]],
   settings: [["config", "配置说明与数据口径"]],
 };
 

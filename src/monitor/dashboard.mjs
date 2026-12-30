@@ -267,8 +267,12 @@ export function createDashboard({ db, dbFile, sourceDb = OPENCODE_DB, configDir 
         const id = decodeURIComponent(rest);
         const range = parseRange(url.searchParams.get("range"));
         const now = Date.now();
+        const pageSize = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("pageSize") || "10", 10) || 10));
+        const sessionPage = Math.max(1, Number.parseInt(url.searchParams.get("sessionPage") || "1", 10) || 1);
+        const iterationPage = Math.max(1, Number.parseInt(url.searchParams.get("iterationPage") || "1", 10) || 1);
         const detail = projectDetail(db, id, {
           since: now - RANGES[range].ms, now, bucket: RANGES[range].bucket, rangeKey: range,
+          pageSize, sessionPage, iterationPage,
         });
         if (!detail) return json(res, { error: "not found" }, 404);
         detail.scan = { lastScan, scanning: !!scanPromise };

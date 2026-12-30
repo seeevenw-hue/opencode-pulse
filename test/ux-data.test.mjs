@@ -8,6 +8,7 @@ import { openUsageDb } from "../src/monitor/sync.mjs";
 import { buildStrategy } from "../src/monitor/strategy.mjs";
 import { createDashboard } from "../src/monitor/dashboard.mjs";
 import { sessionList, sessionDetail } from "../src/monitor/session.mjs";
+import { projectDetail } from "../src/monitor/projects.mjs";
 import vm from "node:vm";
 import { createRuntime } from "../src/server/runtime.mjs";
 import { assertLocalRequest } from "../src/server/ownership.mjs";
@@ -97,6 +98,34 @@ test("超过600步仍保留全量错误，工具翻页不影响最近活动与�
     assert.ok(Math.abs(first.state.age_ms - last.state.age_ms) < 100);
     db.prepare("UPDATE sessions SET time_idle=? WHERE id='ux'").run(now);
     assert.equal(sessionDetail(db, "ux", 0, 1, 10, "/missing").state.value, "completed");
+  } finally { db.close(); }
+});
+
+test("项目详情会话与迭代默认每页10条、支持跨页与页码钳制", () => {
+  const db = openUsageDb(":memory:");
+  const now = Date.now();
+  try {
+    db.prepare("INSERT INTO projects(id,name,worktree) VALUES('p','P','/tmp/p')").run();
+    const insSession = db.prepare("INSERT INTO sessions(id,project_id,created_at,updated_at) VALUES(?, 'p', ?, ?)");
+    const insStep = db.prepare("INSERT INTO steps(id,session_id,kind,ts,cost,provider,model) VALUES(?,?,'assistant',?,?,'p','m')");
+    for (let i = 0; i < 25; i++) {
+      insSession.run(`s${i}`, now - 2000 - i, now - 2000 - i);
+      insStep.run(`st${i}`, `s${i}`, now - 500, i + 1);
+    }
+    const insIter = db.prepare("INSERT INTO project_iterations(project_id,hash,ts,subject) VALUES('p',?,?,?)");
+    for (let i = 0; i < 25; i++) insIter.run(`h${i}`, now - 1000 - i, `commit ${i}`);
+    const args = { since: 0, now: now + 1000, pageSize: 10 };
+    const p1 = projectDetail(db, "p", { ...args, sessionPage: 1, iterationPage: 1 });
+    assert.equal(p1.sessions_total, 25); assert.equal(p1.session_pages, 3); assert.equal(p1.sessions.length, 10);
+    assert.equal(p1.sessions[0].id, "s24");
+    assert.equal(p1.iterations_total, 25); assert.equal(p1.iteration_pages, 3); assert.equal(p1.iterations.length, 10);
+    assert.equal(p1.iterations[0].hash, "h0");
+    const p3 = projectDetail(db, "p", { ...args, sessionPage: 3, iterationPage: 3 });
+    assert.equal(p3.session_page, 3); assert.equal(p3.sessions.length, 5); assert.equal(p3.sessions[0].id, "s4");
+    assert.equal(p3.iteration_page, 3); assert.equal(p3.iterations.length, 5); assert.equal(p3.iterations[0].hash, "h20");
+    const clamped = projectDetail(db, "p", { ...args, sessionPage: 99, iterationPage: 0 });
+    assert.equal(clamped.session_page, 3); assert.equal(clamped.iteration_page, 1);
+    assert.equal(clamped.sessions.length, 5); assert.equal(clamped.iterations.length, 10);
   } finally { db.close(); }
 });
 

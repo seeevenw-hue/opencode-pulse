@@ -1,26 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
 import { openUsageDb } from "../monitor/sync.mjs";
 import { buildOverview, parseRange, RANGES } from "../monitor/report.mjs";
 import { buildStrategy } from "../monitor/strategy.mjs";
 import { projectList, mergeCandidates } from "../monitor/projects.mjs";
 import { sessionDetail, sessionList } from "../monitor/session.mjs";
-import { discoverPaths } from "../adapters/paths.mjs";
+import { discoverPaths, resolveDataPaths } from "../adapters/paths.mjs";
 import { createDashboard } from "../monitor/dashboard.mjs";
 import { createPulseRpc } from "./rpc.mjs";
 import { migrateDerivedStore } from "../core/migrations.mjs";
 
 export function createRuntime(options = {}) {
   const paths = discoverPaths(options);
-  const sourceDb = paths.candidates.sourceDb[0];
   const configDir = paths.candidates.configDir[0];
-  const dataRoot = options.dataDir || process.env.PULSE_DATA_DIR || (
-    process.platform === "win32"
-      ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "opencode", "pulse")
-      : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "opencode", "pulse")
-  );
-  const dbFile = options.dbFile || path.join(dataRoot, "usage.db");
+  const { dbFile, sourceDb } = resolveDataPaths(options);
   fs.mkdirSync(path.dirname(dbFile), { recursive: true, mode: 0o700 });
   const db = openUsageDb(dbFile);
   try { fs.chmodSync(dbFile, 0o600); } catch { /* Filesystem may not support POSIX modes. */ }
