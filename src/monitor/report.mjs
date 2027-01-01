@@ -60,11 +60,10 @@ function bucketList(since, now, bucket) {
   }
   const start = new Date(since);
   start.setHours(0, 0, 0, 0);
-  for (let t = start.getTime(); t <= now; t += DAY) {
-    if (new Date(t).getHours() !== 0 && out.length) break;
-    out.push(dayKey(t));
-    // guard DST drift
-    if (out.length > 400) break;
+  let key = dayKey(start.getTime());
+  while (dayStartMs(key) <= now && out.length <= 400) {
+    out.push(key);
+    key = addDayKey(key, 1);
   }
   return out;
 }

@@ -70,3 +70,21 @@ test("strategy consumes the explicit config directory used by the runtime", () =
   assert.equal(strategy.config.roles.find((role) => role.agent === "explore").model, "local/cheap");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("configuration documentation distinguishes missing scalars, empty group payloads and invalid layers", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-wp06-config-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "opencode.json");
+  write(file, JSON.stringify({ agents: {}, experimental: { fixture: false }, compaction: { auto: false } }));
+  const doc = configDocumentation(dir);
+  const item = (key) => doc.configured.find((entry) => entry.key === key);
+  assert.deepEqual([item("model").configured, item("model").current], [false, null]);
+  assert.deepEqual([item("agents.*").configured, item("agents.*").current], [true, []]);
+  assert.deepEqual(item("experimental.*").current, ["fixture"]);
+  assert.equal(item("compaction.auto").current, false);
+  assert.match(item("compaction.buffer").defaultValue, /未声明/);
+  write(file, '{"fixture": INVALID_FIXTURE}');
+  const invalid = configDocumentation(dir);
+  assert.equal(invalid.layers[0].state, "invalid");
+  assert.equal(invalid.errors[0].scope, "global");
+});

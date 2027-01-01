@@ -9,46 +9,59 @@
 </head>
 <body>
   <div class="ambient"></div>
-
-  <header class="topbar">
-    <div class="brand">
-      <div class="logo"><span></span><span></span><span></span></div>
-      <div>
-        <h1>OpenCode Pulse</h1>
-        <p>本地使用监测 · 成本 / 缓存 / 质量 / 扩展</p>
+  <div class="pulse-shell">
+    <aside class="pulse-rail">
+      <a class="pulse-brand" href="#view=overview&amp;tab=overview" aria-label="OpenCode Pulse 总览">
+        <span class="pulse-mark" aria-hidden="true">⌁</span><span><strong>OpenCode Pulse</strong><small>本地使用监测</small></span>
+      </a>
+      <nav class="pulse-nav" aria-label="全站导航">
+        <section class="pulse-nav-group"><h2>观察</h2>
+          <button data-group="overview" class="active" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M10 9v12"/></svg>总览</button>
+          <button data-tab="insights"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18h6m-5 3h4M8.8 15.5c0-1.8-2.8-2.6-2.8-6.5a6 6 0 0 1 12 0c0 3.9-2.8 4.7-2.8 6.5"/></svg>优化洞察</button>
+        </section>
+        <section class="pulse-nav-group"><h2>工作区</h2>
+          <button data-tab="projects"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>项目与仓库</button>
+          <button data-tab="sessions"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 19H3l2-4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3m-12-1h7"/><circle cx="15.5" cy="14.5" r="4"/><path d="m18.5 17.5 3 3"/></svg>会话查询</button>
+        </section>
+        <section class="pulse-nav-group"><h2>用量与策略</h2>
+          <button data-tab="cost"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3v17h18M8 16v-4m5 4V8m5 8V5"/></svg>成本与缓存</button>
+          <button data-tab="strategy"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M12 9v3m-6 3v-3h12v3"/></svg>模型策略</button>
+        </section>
+        <section class="pulse-nav-group"><h2>可靠性</h2>
+          <button data-tab="tools"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 6l3 3 4-4a6 6 0 0 1-7.5 7.8l-7 7a2.1 2.1 0 0 1-3-3l7-7A6 6 0 0 1 18 2Z"/></svg>工具可靠性</button>
+          <button data-tab="errors"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.3 4.7 2.9 18a1.5 1.5 0 0 0 1.3 2.2h15.6a1.5 1.5 0 0 0 1.3-2.2L13.7 4.7a2 2 0 0 0-3.4 0ZM12 9v4m0 3v.1"/></svg>错误与建议</button>
+          <button data-tab="extensions"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h5V5a3 3 0 0 1 6 0v1h5v5h-1a3 3 0 0 0 0 6h1v4h-5v-1a3 3 0 0 0-6 0v1H4Z"/></svg>扩展健康</button>
+        </section>
+        <section class="pulse-nav-group"><h2>设置</h2>
+          <button data-tab="config"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 3.5v5m5 1v5m-7 1v5"/></svg>配置说明</button>
+        </section>
+      </nav>
+      <div class="pulse-rail-foot">数据留在本机 · 口径透明</div>
+    </aside>
+    <div class="pulse-main-column">
+      <header class="pulse-appbar">
+        <div class="pulse-breadcrumb"><span id="navGroupLabel">观察</span><span aria-hidden="true">/</span><strong id="navPageLabel">使用概况</strong></div>
+        <div class="pulse-appbar-status">
+          <span id="updatedAt">—</span>
+          <div class="live" id="liveState" title="本地采集状态"><span class="dot"></span><span id="syncText">连接中</span></div>
+          <span id="streamStatus" role="status" hidden>实时更新重连中</span>
+        </div>
+      </header>
+      <div class="pulse-toolbar">
+        <nav class="subtabs" id="subtabs" aria-label="当前入口的二级页面" hidden></nav>
+        <div class="range" role="group" aria-label="全站时间范围" aria-describedby="rangeNote">
+          <button data-range="24h" aria-pressed="false">24 小时</button>
+          <button data-range="7d" aria-pressed="true" class="active">7 天</button>
+          <button data-range="30d" aria-pressed="false">30 天</button>
+          <button data-range="90d" aria-pressed="false">90 天</button>
+        </div>
+        <div class="scope-note"><span id="rangeNote" role="status"></span><span id="recordedUsd">· USD 为记录值，非账单</span><a id="scopeLink" href="#view=overview&amp;tab=overview&amp;section=scope-notes">范围说明</a><button id="strategyWindow" class="ghost" hidden>切到当前窗口</button></div>
       </div>
-    </div>
-    <div class="topbar-right">
-      <div class="range" role="tablist" aria-label="时间范围">
-        <button data-range="24h" role="tab">24h</button>
-        <button data-range="7d" role="tab" class="active">7d</button>
-        <button data-range="30d" role="tab">30d</button>
-        <button data-range="90d" role="tab">90d</button>
-      </div>
-      <div class="live" id="liveState" title="实时同步状态">
-        <span class="dot"></span>
-        <span id="syncText">连接中</span>
-      </div>
-    </div>
-  </header>
-
-  <nav class="tabs" id="tabs" aria-label="主视图">
-    <button data-group="overview" class="active">总览</button>
-    <button data-group="projects">项目</button>
-    <button data-group="sessions">会话</button>
-    <button data-group="cost">成本与缓存</button>
-    <button data-group="reliability">可靠性</button>
-    <button data-group="settings">设置与口径</button>
-    <span class="tab-spacer"></span>
-    <span class="updated" id="updatedAt">—</span>
-  </nav>
-  <nav class="subtabs" id="subtabs" aria-label="当前入口的二级页面"></nav>
-  <div class="scope-note"><span id="rangeNote" role="status"></span> <span>· 金额为美元记录值（USD），非实际账单</span> <button id="strategyWindow" class="ghost" hidden>切到当前窗口</button></div>
-
-  <main>
-    <div id="errorBanner" class="banner hidden"></div>
+      <main id="pulseMainContent">
+    <div id="errorBanner" class="banner hidden" role="alert"></div>
 
     <section class="view active" id="view-overview">
+      <p id="overviewStatus" class="empty" role="status">正在读取总览…</p>
       <div class="kpi-grid" id="kpiGrid"></div>
 
       <div class="grid grid-12">
@@ -60,7 +73,8 @@
               <span><i class="sw sub"></i>子代理</span>
             </div>
           </header>
-          <div class="chart-wrap tall"><canvas id="costChart"></canvas></div>
+          <div class="chart-wrap tall"><canvas id="costChart" aria-hidden="true"></canvas></div>
+          <details id="costChartData" hidden></details>
         </article>
 
         <article class="card span-4">
@@ -73,14 +87,16 @@
             <div><h2>缓存命中</h2><p>cache.read / (cache.read + fresh input)</p></div>
             <span class="target">目标 ≥ 80%</span>
           </header>
-          <div class="chart-wrap"><canvas id="cacheChart"></canvas></div>
+          <div class="chart-wrap"><canvas id="cacheChart" aria-hidden="true"></canvas></div>
+          <details id="cacheChartData" hidden></details>
         </article>
 
         <article class="card span-6">
           <header class="card-head">
             <div><h2>上下文输入结构</h2><p>缓存复用 vs 全额输入，折线为输出</p></div>
           </header>
-          <div class="chart-wrap"><canvas id="tokenChart"></canvas></div>
+          <div class="chart-wrap"><canvas id="tokenChart" aria-hidden="true"></canvas></div>
+          <details id="tokenChartData" hidden></details>
         </article>
 
         <article class="card span-5">
@@ -100,29 +116,44 @@
           <div id="overviewErrorSummary" class="error-summary"></div>
           <div id="overviewRecommendations" class="recommendation-grid compact"></div>
         </article>
+        <article class="card span-12 scope-notes" id="scope-notes" tabindex="-1" aria-label="时间与统计口径">
+          <header class="card-head"><div><h2>时间与统计口径</h2><p>页面范围、金额与缺值的统一说明</p></div></header>
+          <div class="scope-notes-grid">
+            <div><strong>当前窗口</strong><span>总览、项目、会话、成本与可靠性按所选时间范围；窗口按起点包含、终点不包含。</span></div>
+            <div><strong>时间显示</strong><span>时间戳按浏览器本地时间显示，格式为 yyyy-mm-dd hh:mm:ss；仅记录日期的项目按 yyyy-mm-dd 显示。</span></div>
+            <div><strong>固定窗口与全历史</strong><span>优化洞察固定 30 天；模型策略默认全历史，切换当前窗口后才使用所选范围。</span></div>
+            <div><strong>金额与分母</strong><span>USD 为采集到的记录值，不代表最终账单。模型步、工具调用与会话使用各自统计口径。</span></div>
+            <div><strong>0、未记录与不适用</strong><span>0 表示已确认的零；未记录表示数据缺失；不适用表示该项没有有效分母或定义。比率差以百分数之差计算，沿用 % 简写。</span></div>
+          </div>
+        </article>
       </div>
     </section>
 
     <section class="view" id="view-projects">
+      <div id="projectListPage">
+      <header class="session-detail-heading"><p class="eyebrow">工作区</p><h2>项目与仓库</h2><p>查看项目用量、仓库健康与后续计划。</p></header>
       <div class="kpi-grid" id="projectKpis"></div>
       <div class="grid grid-12">
-        <article class="card span-5">
+        <article class="card span-12">
           <header class="card-head">
-            <div><h2>项目</h2><p>来源：OpenCode 数据库 project 表（会话以 project_id 关联），不是应用设置中的自主项目清单</p></div>
+            <div><h2>项目</h2><p>来自 OpenCode 的项目记录，会话按项目 ID 关联。</p></div>
             <div class="project-actions">
-              <label class="mini-check"><input type="checkbox" id="onlyActiveProjects" checked /> 仅有会话</label>
+              <label class="mini-check"><input type="checkbox" id="onlyActiveProjects" checked /> 仅显示有会话的项目</label>
               <button class="ghost" id="scanProjectsBtn">扫描仓库</button>
             </div>
           </header>
           <div id="mergeCandidates"></div>
           <div id="projectFilterNote" role="status"></div>
           <div class="table-wrap project-table-wrap"><table id="projectTable"></table></div>
-          <div class="footnote" id="projectScanMeta"></div>
+          <div class="footnote" id="projectScanMeta" role="status"></div>
         </article>
-        <div class="span-7" id="projectDetail">
-          <article class="card"><div class="empty">选择左侧项目查看仓库现状、完成度与后续计划</div></article>
-        </div>
         <article class="card span-12" id="repositoryHealthPanel"></article>
+      </div>
+      </div>
+      <div class="project-notice" id="projectNotice" role="alert"></div>
+      <div id="projectDetailPage" hidden>
+        <div class="session-detail-toolbar"><button class="ghost" type="button" id="projectBack">← 返回项目列表</button></div>
+        <div id="projectDetail"></div>
       </div>
     </section>
 
@@ -137,7 +168,7 @@
           <div class="table-wrap"><table id="modelTable"></table></div>
         </article>
         <article class="card span-12">
-          <header class="card-head"><div><h2>同模型跨渠道对照</h2><p>比较不同 provider / Base URL 的步数、缓存命中与每步 fresh input</p></div></header>
+          <header class="card-head"><div><h2>同模型跨渠道对照</h2><p>步数是样本量；任务与上下文不同，差异仅供观察。Base URL 来自当前配置。</p></div><button class="ghost" data-goto="strategy">查看模型策略</button></header>
           <div class="table-wrap"><table id="providerCompare"></table></div>
         </article>
         <article class="card span-7">
@@ -153,12 +184,13 @@
 
     <section class="view" id="view-strategy">
       <div id="strategyBody"><article class="card"><div class="empty">正在读取全量策略数据…</div></article></div>
+      <div id="modelDetailPage" hidden></div>
     </section>
 
     <section class="view" id="view-tools">
       <div class="grid grid-12">
         <article class="card span-8">
-          <header class="card-head"><div><h2>工具可靠性</h2><p>调用量、错误率、P50 / P95 耗时</p></div></header>
+          <header class="card-head"><div><h2>工具可靠性</h2><p>P50 / P95 仅统计已记录耗时（含 0）；question 的人工等待不计入耗时，仍计入调用。</p></div></header>
           <div class="table-wrap"><table id="toolTable"></table></div>
         </article>
         <article class="card span-4">
@@ -166,7 +198,7 @@
           <div id="errorList" class="bar-list"></div>
         </article>
         <article class="card span-12">
-          <header class="card-head"><div><h2>失败样本</h2><p>按工具聚合的错误类型与最近消息</p></div></header>
+          <header class="card-head"><div><h2>失败分类</h2><p>按工具汇总失败次数与安全错误类型；原始错误正文不在此展示</p></div></header>
           <div id="toolErrors" class="error-grid"></div>
         </article>
         <article class="card span-12" id="rootCauseSection"></article>
@@ -204,16 +236,38 @@
     </section>
 
     <section class="view" id="view-sessions">
+      <div id="sessionDetailPage" class="session-detail-page" hidden></div>
+      <div id="sessionListPage">
       <article class="card">
         <header class="card-head">
-          <div><h2>会话</h2><p>按窗口内会话搜索、翻页；点击查看逐 step 时间线（压缩成本单列）</p></div>
-           <div class="session-actions"><input id="sessionSearch" type="search" maxlength="200" placeholder="搜索标题、ID、Agent、模型" aria-label="搜索会话" /><label class="mini-check"><input id="sessionErrors" type="checkbox" /> 仅错误</label><select id="sessionSort" aria-label="会话全量排序"><option value="cost">成本最高</option><option value="updated">最近活动</option><option value="errors">错误最多</option></select><button class="ghost mini" id="sessionSearchBtn">搜索</button><button class="ghost mini" id="sessionReset">清空筛选</button><button class="ghost mini" id="sessionExport" disabled title="导出当前页，不是全部会话；金额单位USD">导出本页 CSV</button></div>
+          <div><h2>会话</h2><p>搜索当前窗口的会话，选择一条查看执行时间线。</p></div>
           <button class="ghost" data-goto="errors">错误分析 →</button>
         </header>
-        <div class="table-wrap"><table id="sessionTable"></table></div>
+        <form class="session-actions" id="sessionFilters" aria-label="会话筛选">
+          <div class="session-search">
+            <input id="sessionSearch" type="search" maxlength="200" placeholder="标题、ID、Agent 或模型" aria-label="搜索会话" />
+            <button class="primary" type="submit" id="sessionSearchBtn">搜索</button>
+          </div>
+          <div class="session-filter-options">
+            <div class="session-order">
+              <label for="sessionSort">排序</label>
+              <select class="pulse-select" id="sessionSort" aria-label="会话全量排序"><option value="cost">成本最高</option><option value="updated">最近活动</option><option value="errors">错误最多</option></select>
+            </div>
+            <div class="session-filter-secondary">
+              <label class="mini-check"><input id="sessionErrors" type="checkbox" /> 仅错误</label>
+              <button class="ghost" type="button" id="sessionReset">清空筛选</button>
+            </div>
+          </div>
+        </form>
+        <div class="session-results">
+          <h3 id="sessionResultsLabel">查询结果</h3>
+          <button class="ghost" type="button" id="sessionExport" disabled title="导出当前页，不是全部会话；金额单位USD">导出本页 CSV</button>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sessionResultsLabel"><table id="sessionTable" aria-labelledby="sessionResultsLabel"></table></div>
         <div class="pagination" id="sessionPagination"></div>
         <div class="footnote">成本与步数仅计助手调用，压缩费用另列；模型显示窗口内最近一次执行值。CSV仅导出当前页，金额单位USD。</div>
       </article>
+      </div>
     </section>
 
     <section class="view" id="view-errors">
@@ -235,29 +289,30 @@
           <h2>优化洞察</h2>
           <p>每条结论分成三部分：数据证据、优化方向（未验证）、验证方案。规则按最近 30 天评估；状态由每日快照推进（新发现 / 持续中 / 复发 / 已恢复 / 观察中），恢复后保留记录继续观察。</p>
         </div>
-        <div class="severity-filter" id="severityFilter">
-          <button data-sev="all" class="active">全部</button>
-          <button data-sev="high">高</button>
-          <button data-sev="medium">中</button>
-          <button data-sev="low">低</button>
+        <div class="severity-filter" id="severityFilter" role="group" aria-label="按严重程度筛选洞察">
+          <button data-sev="all" class="active" aria-pressed="true">全部</button>
+          <button data-sev="high" aria-pressed="false">高</button>
+          <button data-sev="medium" aria-pressed="false">中</button>
+          <button data-sev="low" aria-pressed="false">低</button>
         </div>
       </div>
       <div id="findings" class="findings"></div>
       <div class="footnote" id="analysisMeta"></div>
     </section>
-  </main>
+      </main>
+    </div>
+  </div>
 
-  <div class="drawer-overlay" id="drawerOverlay"></div>
-  <aside class="drawer" id="drawer" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" tabindex="-1">
-    <header class="drawer-head">
-      <div>
-        <h2 id="drawerTitle">会话详情</h2>
-        <p id="drawerSub">—</p>
+  <dialog class="pulse-dialog" id="pulseDialog" aria-labelledby="pulseDialogTitle" aria-describedby="pulseDialogMessage">
+    <form method="dialog">
+      <h2 id="pulseDialogTitle">确认操作</h2>
+      <p id="pulseDialogMessage"></p>
+      <div class="pulse-dialog-actions">
+        <button class="ghost" value="cancel" id="pulseDialogCancel" autofocus>取消</button>
+        <button class="primary" value="confirm" id="pulseDialogConfirm">确认</button>
       </div>
-      <button class="icon-btn" id="drawerClose" aria-label="关闭">✕</button>
-    </header>
-    <div class="drawer-body" id="drawerBody"></div>
-  </aside>
+    </form>
+  </dialog>
 
   <script src="/chart.umd.js"></script>
   <script src="/app.js"></script>

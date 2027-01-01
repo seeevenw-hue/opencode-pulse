@@ -2,6 +2,14 @@ import { readConfig } from "./sync.mjs";
 import { canonicalProject } from "./projects.mjs";
 
 const SESSION_SORTS = new Set(["updated", "cost", "errors"]);
+const SAFE_ERROR_TYPES = new Set([
+  "aborted", "timeout", "provider.transport", "provider.invalid-output", "provider.free-limit",
+  "provider.rate-limit", "provider.auth", "provider.context-length", "tool.timeout", "tool.exit",
+]);
+
+function errorSummary(type) {
+  return type ? SAFE_ERROR_TYPES.has(type) ? type : "other" : null;
+}
 
 export function validateSessionQuery(input = {}) {
   const integer = (key, fallback, max) => {
@@ -54,13 +62,20 @@ export function sessionList(db, { since = 0, until = Date.now(), page = 1, pageS
   const total = db.prepare(`SELECT COUNT(*) total FROM (${sql})`).get(...args).total;
   const pages = Math.max(1, Math.ceil(total / safeSize));
   const current = Math.min(safePage, pages);
+  const countTools = db.prepare("SELECT COUNT(*) count FROM tool_calls WHERE session_id=? AND ts >= ? AND ts < ?");
+  const latestError = db.prepare(`SELECT error_type FROM steps WHERE session_id=? AND kind='assistant'
+    AND finish='error' AND ts >= ? AND ts < ? ORDER BY ts DESC, id DESC LIMIT 1`);
   const items = db.prepare(`${sql} ORDER BY ${orderBy} ${direction === "asc" ? "ASC" : "DESC"}, s.id ASC LIMIT ? OFFSET ?`)
     .all(...args, safeSize, (current - 1) * safeSize)
-    .map((row) => ({ ...row, hit: row.cache_read + row.input > 0 ? +(row.cache_read / (row.cache_read + row.input) * 100).toFixed(1) : null }));
+    .map((row) => ({
+      ...row, hit: row.cache_read + row.input > 0 ? +(row.cache_read / (row.cache_read + row.input) * 100).toFixed(1) : null,
+      tool_count: countTools.get(row.id, since, until).count,
+      latest_error_type: row.errors ? errorSummary(latestError.get(row.id, since, until)?.error_type) : null,
+    }));
   return { items, total, page: current, pageSize: safeSize, totalPages: pages, pages, query: needle, errorsOnly: !!errorsOnly, error: !!errorsOnly, sort, direction };
 }
 
-export function sessionDetail(db, id, since = 0, toolPage = 1, toolPageSize = 10, configDir) {
+export function sessionDetail(db, id, since = 0, toolPage = 1, toolPageSize = 10, configDir, until = Date.now()) {
   const session = db.prepare("SELECT * FROM sessions WHERE id=?").get(id);
   if (!session) return null;
   const providerModels = db.prepare(`
@@ -76,15 +91,16 @@ export function sessionDetail(db, id, since = 0, toolPage = 1, toolPageSize = 10
   const steps = db.prepare(`
     SELECT id, ts, kind, agent, provider, model, variant, input, output, reasoning,
            cache_read, cost, finish, error_type, error_msg, retry_count, ttft_ms, duration_ms
-    FROM steps WHERE session_id=? AND ts >= ? ORDER BY ts DESC LIMIT 600
-  `).all(id, since).reverse();
-  const toolCount = db.prepare("SELECT COUNT(*) AS count FROM tool_calls WHERE session_id=? AND ts >= ?").get(id, since).count;
+    FROM steps WHERE session_id=? AND ts >= ? AND ts < ? ORDER BY ts DESC,id DESC LIMIT 600
+  `).all(id, since, until).reverse();
+  const toolCount = db.prepare("SELECT COUNT(*) AS count FROM tool_calls WHERE session_id=? AND ts >= ? AND ts < ?").get(id, since, until).count;
   const toolPages = Math.max(1, Math.ceil(toolCount / toolPageSize));
   const currentToolPage = Math.min(Math.max(1, toolPage), toolPages);
   const tools = db.prepare(`
     SELECT call_id, ts, tool, target, status, error_type, error_msg, duration_ms, output_bytes, metadata
-    FROM tool_calls WHERE session_id=? AND ts >= ? ORDER BY ts DESC, call_id DESC LIMIT ? OFFSET ?
-  `).all(id, since, toolPageSize, (currentToolPage - 1) * toolPageSize);
+    FROM tool_calls WHERE session_id=? AND ts >= ? AND ts < ? ORDER BY ts DESC, call_id DESC LIMIT ? OFFSET ?
+  `).all(id, since, until, toolPageSize, (currentToolPage - 1) * toolPageSize)
+    .map((tool) => ({ ...tool, error_summary: errorSummary(tool.error_type) }));
   const capabilityRows = db.prepare(`
     SELECT call_id, ts, tool, target, status, error_type, error_msg, duration_ms, output_bytes, metadata
     FROM tool_calls WHERE session_id=? AND ts >= ? AND tool IN ('skill', 'subagent')
@@ -122,12 +138,13 @@ export function sessionDetail(db, id, since = 0, toolPage = 1, toolPageSize = 10
            COALESCE(SUM(cache_read),0) cache_read, COALESCE(SUM(output),0) output,
            COALESCE(SUM(CASE WHEN finish='error' THEN 1 ELSE 0 END),0) errors,
            COALESCE(SUM(CASE WHEN kind='compaction' THEN 1 ELSE 0 END),0) compactions
-    FROM steps WHERE session_id=? AND ts >= ?
-  `).get(id, since);
+    FROM steps WHERE session_id=? AND ts >= ? AND ts < ?
+  `).get(id, since, until);
   const project = session.project_id ? canonicalProject(db, session.project_id) : null;
   const lastStep = steps.at(-1);
   const lastTool = db.prepare("SELECT MAX(ts) ts FROM tool_calls WHERE session_id=? AND ts >= ?").get(id, since);
-  const errorSteps = db.prepare("SELECT id,ts,error_type,error_msg FROM steps WHERE session_id=? AND ts >= ? AND finish='error' ORDER BY ts DESC,id DESC").all(id, since);
+  const errorSteps = db.prepare("SELECT id,ts,error_type,error_msg FROM steps WHERE session_id=? AND ts >= ? AND ts < ? AND finish='error' ORDER BY ts DESC,id DESC")
+    .all(id, since, until).map((step) => ({ ...step, error_summary: errorSummary(step.error_type) }));
   const age = Date.now() - Math.max(session.updated_at || 0, lastStep?.ts || 0, lastTool?.ts || 0);
   const busy = session.time_busy || 0, idle = session.time_idle || 0;
   const state = session.time_suspended > Math.max(busy, idle) ? "suspended"
